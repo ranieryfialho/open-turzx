@@ -1,0 +1,11 @@
+[package]
+name = "open-turzx-sensors"
+description = "Leitura dos sensores do computador: CPU, GPU, memória, temperatura, disco e rede"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+nvml-wrapper = "0.13.0"
+sysinfo = { version = "0.36.1", default-features = false, features = ["system", "network", "disk"] }

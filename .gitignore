@@ -1,0 +1,8 @@
+/target
+*.swp
+.DS_Store
+/dist
+
+# Instaladores de terceiros usados só para análise local (proprietários, não redistribuir)
+*.msi
+*.exe

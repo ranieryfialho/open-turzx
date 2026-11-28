@@ -1,0 +1,85 @@
+// Tokens visuais. `accent` e `accent-2` acompanham o tema escolhido (definidos pelo Rust).
+export global Theme {
+    in-out property <color> accent: #8b5cf6;
+    in-out property <color> accent-2: #22d3ee;
+
+    out property <color> bg: #0a0c11;
+    out property <color> sidebar: #0e1118;
+    out property <color> surface: #141821;
+    out property <color> surface-2: #1a1f2b;
+    out property <color> border: #ffffff12;
+    out property <color> text: #e8ecf4;
+    out property <color> text-dim: #8a93a6;
+    out property <color> success: #22c55e;
+    out property <color> danger: #ef4444;
+
+    out property <length> radius: 18px;
+    out property <length> radius-sm: 12px;
+}
+
+export struct SensorData {
+    label: string,
+    value: string,
+    unit: string,
+    detail: string,
+    percent: float,
+    accent: color,
+    spark: string,
+    area: string,
+}
+
+export struct ThemeInfo {
+    name: string,
+    c1: color,
+    c2: color,
+    c3: color,
+    personalizado: bool,
+}
+
+export struct EditorCor {
+    rotulo: string,
+    hex: string,
+    cor: color,
+}
+
+export struct IaJanela {
+    rotulo: string,
+    pct: float,
+    tem-dado: bool,
+    reseta: string,
+}
+
+export struct IaConta {
+    id: string,
+    nome: string,
+    provedor: string,
+    provedor-id: string,
+    janelas: [IaJanela],
+    erro: string,
+    carregando: bool,
+    checado: string,
+}
+
+export struct IaProvedor {
+    id: string,
+    nome: string,
+    rotulo-token: string,
+    exemplo: string,
+    ajuda: string,
+    passos: string,
+    login-navegador: bool,
+}
+
+export struct Periferico {
+    id: string,
+    nome: string,
+    detalhe: string,
+    icone: string,
+    pct: int,
+    carregando: bool,
+}
+
+export struct InfoLinha {
+    rotulo: string,
+    valor: string,
+}

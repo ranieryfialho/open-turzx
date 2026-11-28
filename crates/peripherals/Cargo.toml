@@ -1,0 +1,17 @@
+[package]
+name = "open-turzx-peripherals"
+description = "Bateria dos periféricos sem fio (mouse, teclado, headset, controle...)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+# Linux: UPower pelo D-Bus do sistema. zbus é Rust puro (não precisa de libdbus-devel).
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+# Windows: carga Bluetooth (SetupAPI) e controles Xbox (Windows.Gaming.Input).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = ["Foundation", "Foundation_Collections", "Win32_Foundation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Gaming_Input", "Devices_Power", "System_Power"] }

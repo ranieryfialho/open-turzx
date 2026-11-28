@@ -1,0 +1,143 @@
+name: Build do app
+
+# Gera os pacotes (Linux e Windows) e publica cada um direto na Release da tag, no GitHub.
+#   Nova versão: suba "version" em Cargo.toml (workspace.package) e a <release> do
+#   packaging/linux/dev.rafi.openturzx.metainfo.xml, depois
+#   git tag v0.2.0 && git push --tags      (ou Actions > Run workflow, que só gera os pacotes)
+on:
+  push:
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+# Duas releases ao mesmo tempo disputariam a mesma página de Release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # A Release é criada antes, para os jobs da matriz só anexarem os arquivos (sem corrida
+  # para criar a mesma Release duas vezes).
+  preparar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+
+  build:
+    needs: preparar
+    # Sem tag (Run workflow), "preparar" é pulado e o build roda assim mesmo.
+    if: ${{ !cancelled() && !failure() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: linux
+            os: ubuntu-latest
+            # Ubuntu 22.04 (glibc 2.35): o binário roda em qualquer distro dos últimos anos.
+            container: ubuntu:22.04
+            artifacts: |
+              dist/*.AppImage
+              dist/*.deb
+              dist/*.rpm
+              dist/*.tar.gz
+          - nome: windows
+            os: windows-latest
+            container: ""
+            artifacts: |
+              dist/*-setup.exe
+              dist/*-portatil.zip
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    permissions:
+      contents: write
+    steps:
+      - name: Dependências do contêiner
+        if: matrix.nome == 'linux'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev binutils file git
+
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.nome }}
+
+      - name: Versão
+        id: versao
+        shell: bash
+        run: echo "v=$(sed -n 's/^version = \"\(.*\)\"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+
+      # ── Linux: .deb, .rpm, AppImage e .tar.gz ──
+      - name: Ferramentas de empacotamento
+        if: matrix.nome == 'linux'
+        run: cargo install --locked cargo-deb cargo-generate-rpm
+
+      - name: Gerar pacotes Linux
+        if: matrix.nome == 'linux'
+        run: packaging/build-linux.sh --sem-conteiner
+
+      # ── Windows: instalador (Inno Setup) e .zip portátil ──
+      - name: Compilar (Windows)
+        if: matrix.nome == 'windows'
+        run: cargo build --release --locked -p open-turzx-gui
+
+      - name: Gerar instalador
+        if: matrix.nome == 'windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DVersao=${{ steps.versao.outputs.v }} /DBinario=..\..\target\release\open-turzx.exe packaging\windows\open-turzx.iss
+          Compress-Archive -Path target\release\open-turzx.exe, README.md, LICENSE -DestinationPath dist\open-turzx-${{ steps.versao.outputs.v }}-windows-x64-portatil.zip
+
+      # Com tag: cada job anexa os próprios pacotes direto na Release (sem passar pelo
+      # armazenamento de artefatos). Sem tag: ficam como artefatos da execução, para testar.
+      - name: Publicar na Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.artifacts }}
+          fail_on_unmatched_files: true
+
+      - name: Guardar como artefato (sem tag)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-turzx-${{ matrix.nome }}
+          path: ${{ matrix.artifacts }}
+          retention-days: 7
+
+  flatpak:
+    needs: preparar
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      options: --privileged
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
+        with:
+          bundle: open-turzx.flatpak
+          manifest-path: packaging/flatpak/dev.rafi.openturzx.yml
+          cache-key: flatpak-${{ hashFiles('Cargo.lock') }}
+          upload-artifact: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Publicar na Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: open-turzx.flatpak
+          fail_on_unmatched_files: true

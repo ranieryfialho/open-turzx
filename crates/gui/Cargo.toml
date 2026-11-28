@@ -1,0 +1,95 @@
+[package]
+name = "open-turzx-gui"
+description = "Monitor de hardware para displays TURZX / Turing Smart Screen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository = "https://github.com/ranieryfialho/open-turzx"
+
+[[bin]]
+name = "open-turzx"
+path = "src/main.rs"
+
+[dependencies]
+directories = "6.0.0"
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+open-turzx-ai-usage = { version = "0.1.0", path = "../ai-usage" }
+open-turzx-core = { path = "../core" }
+open-turzx-display = { version = "0.1.0", path = "../display" }
+open-turzx-peripherals = { version = "0.1.0", path = "../peripherals" }
+open-turzx-sensors = { version = "0.1.0", path = "../sensors" }
+png = "0.18.1"
+slint = "1.8"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
+[build-dependencies]
+slint-build = "1.8"
+winresource = "0.1"
+
+# Linux: carrega a fontconfig em tempo de execução (dlopen). Dispensa o pacote
+# fontconfig-devel no build e não amarra o binário a uma versão da biblioteca,
+# o que facilita AppImage/Flatpak e distros imutáveis. Versão deve acompanhar a do Slint.
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { version = "0.12", default-features = false, features = ["system", "fontconfig-dlopen"] }
+
+# ── Pacotes Linux ──
+# .deb: cargo deb -p open-turzx-gui --no-build   (veja packaging/build-linux.sh)
+[package.metadata.deb]
+name = "open-turzx"
+maintainer = "open-turzx <open-turzx@users.noreply.invalid>"
+copyright = "open-turzx contributors"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Controla o display USB TURZX / Turing Smart Screen de 3,5 polegadas e mostra nele \
+CPU, GPU, memória, disco, rede, bateria de periféricos e uso de assinaturas de IA."""
+section = "utils"
+priority = "optional"
+# As bibliotecas gráficas são carregadas em tempo de execução (dlopen), por isso
+# entram à mão em vez de pelo dpkg-shlibdeps.
+depends = "libc6 (>= 2.35), libgcc-s1, libfontconfig1, libxkbcommon0, libegl1, libwayland-client0 | libx11-6"
+recommends = "libwayland-egl1, libx11-xcb1, libxkbcommon-x11-0, libxcursor1, libxi6, upower"
+maintainer-scripts = "../../packaging/linux/scripts"
+assets = [
+    ["target/release/open-turzx", "usr/bin/", "755"],
+    ["../../packaging/linux/dev.rafi.openturzx.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/linux/dev.rafi.openturzx.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["../../packaging/linux/icons/dev.rafi.openturzx.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../packaging/linux/icons/dev.rafi.openturzx-256.png", "usr/share/icons/hicolor/256x256/apps/dev.rafi.openturzx.png", "644"],
+    ["../../packaging/linux/icons/dev.rafi.openturzx-128.png", "usr/share/icons/hicolor/128x128/apps/dev.rafi.openturzx.png", "644"],
+    ["../../packaging/linux/icons/dev.rafi.openturzx-64.png", "usr/share/icons/hicolor/64x64/apps/dev.rafi.openturzx.png", "644"],
+    ["../../packaging/linux/icons/dev.rafi.openturzx-48.png", "usr/share/icons/hicolor/48x48/apps/dev.rafi.openturzx.png", "644"],
+    ["../../packaging/linux/icons/dev.rafi.openturzx-32.png", "usr/share/icons/hicolor/32x32/apps/dev.rafi.openturzx.png", "644"],
+    ["../../packaging/linux/60-open-turzx.rules", "usr/lib/udev/rules.d/", "644"],
+    ["../../README.md", "usr/share/doc/open-turzx/", "644"],
+]
+
+# .rpm: cargo generate-rpm -p crates/gui   (veja packaging/build-linux.sh)
+[package.metadata.generate-rpm]
+name = "open-turzx"
+summary = "Monitor de hardware para displays TURZX / Turing Smart Screen"
+post_install_script = "../../packaging/linux/scripts/postinst"
+post_uninstall_script = "../../packaging/linux/scripts/postrm"
+assets = [
+    { source = "target/release/open-turzx", dest = "/usr/bin/open-turzx", mode = "755" },
+    { source = "../../packaging/linux/dev.rafi.openturzx.desktop", dest = "/usr/share/applications/dev.rafi.openturzx.desktop", mode = "644" },
+    { source = "../../packaging/linux/dev.rafi.openturzx.metainfo.xml", dest = "/usr/share/metainfo/dev.rafi.openturzx.metainfo.xml", mode = "644" },
+    { source = "../../packaging/linux/icons/dev.rafi.openturzx.svg", dest = "/usr/share/icons/hicolor/scalable/apps/dev.rafi.openturzx.svg", mode = "644" },
+    { source = "../../packaging/linux/icons/dev.rafi.openturzx-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/dev.rafi.openturzx.png", mode = "644" },
+    { source = "../../packaging/linux/icons/dev.rafi.openturzx-128.png", dest = "/usr/share/icons/hicolor/128x128/apps/dev.rafi.openturzx.png", mode = "644" },
+    { source = "../../packaging/linux/icons/dev.rafi.openturzx-64.png", dest = "/usr/share/icons/hicolor/64x64/apps/dev.rafi.openturzx.png", mode = "644" },
+    { source = "../../packaging/linux/icons/dev.rafi.openturzx-48.png", dest = "/usr/share/icons/hicolor/48x48/apps/dev.rafi.openturzx.png", mode = "644" },
+    { source = "../../packaging/linux/icons/dev.rafi.openturzx-32.png", dest = "/usr/share/icons/hicolor/32x32/apps/dev.rafi.openturzx.png", mode = "644" },
+    { source = "../../packaging/linux/60-open-turzx.rules", dest = "/usr/lib/udev/rules.d/60-open-turzx.rules", mode = "644" },
+    { source = "../../README.md", dest = "/usr/share/doc/open-turzx/README.md", mode = "644", doc = true },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/open-turzx/LICENSE", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+fontconfig = "*"
+libxkbcommon = "*"
+
+[package.metadata.generate-rpm.recommends]
+upower = "*"

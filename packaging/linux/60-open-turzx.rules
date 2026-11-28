@@ -1,0 +1,7 @@
+# open-turzx: display TURZX / Turing Smart Screen 3,5" (USB 1a86:5722, CDC-ACM).
+#
+# - uaccess: o usuário com sessão ativa acessa a porta sem entrar no grupo dialout/uucp.
+# - ID_MM_DEVICE_IGNORE: o ModemManager não sonda a porta achando que é um modem
+#   (a sondagem manda comandos AT que atrapalham o display).
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="5722", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="5722", ENV{ID_MM_DEVICE_IGNORE}="1"

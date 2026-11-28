@@ -1,0 +1,20 @@
+[package]
+name = "open-turzx-ai-usage"
+description = "Uso das assinaturas de IA (Claude Code, Google Antigravity): janelas de limite e horário de reset"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+directories = "6.0.0"
+keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
+open = "5.4.5"
+rand = "0.8"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+ureq = { version = "2", features = ["json"] }
+url = "2.5.9"

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=open-turzx
+GenericName=Hardware Monitor
+GenericName[pt_BR]=Monitor de hardware
+Comment=Drive TURZX / Turing Smart Screen USB displays with live sensors
+Comment[pt_BR]=Controle displays USB TURZX / Turing Smart Screen com sensores ao vivo
+Exec=open-turzx
+Icon=dev.rafi.openturzx
+Terminal=false
+Categories=System;Monitor;
+Keywords=turing;turzx;display;sensor;cpu;gpu;monitor;
+Keywords[pt_BR]=turing;turzx;display;sensor;cpu;gpu;monitor;temperatura;
+StartupWMClass=dev.rafi.openturzx

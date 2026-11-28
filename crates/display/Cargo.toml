@@ -1,0 +1,14 @@
+[package]
+name = "open-turzx-display"
+description = "Protocolo e transporte serial dos displays TURZX / Turing Smart Screen 3,5\" (rev A)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Sem libudev: no Linux a porta é localizada pelo sysfs (dispensa libudev-devel no build).
+serialport = { version = "4", default-features = false }
+
+[dev-dependencies]
+open-turzx-core = { path = "../core" }

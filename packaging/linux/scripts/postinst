@@ -1,0 +1,8 @@
+#!/bin/sh
+# Aplica a regra udev do display sem precisar replugar o cabo.
+set -e
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules || true
+    udevadm trigger --subsystem-match=tty || true
+fi
+#DEBHELPER#

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.rafi.openturzx</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>open-turzx</name>
+  <summary>Live hardware monitor for TURZX / Turing Smart Screen displays</summary>
+  <summary xml:lang="pt-BR">Monitor de hardware ao vivo para displays TURZX / Turing Smart Screen</summary>
+  <developer id="dev.rafi">
+    <name>rafi</name>
+  </developer>
+  <description>
+    <p>
+      open-turzx drives the 3.5" TURZX / Turing Smart Screen USB display and shows your
+      computer's sensors on it, with a modern desktop app to control everything.
+    </p>
+    <ul>
+      <li>CPU, GPU, memory, disk and network usage with temperatures</li>
+      <li>Automatic hardware detection (processor, graphics card, disks, network)</li>
+      <li>Battery of wireless mice, keyboards and controllers</li>
+      <li>Usage limits of your Claude and Google Antigravity subscriptions</li>
+      <li>Rotating pages, themes and a theme editor with live preview on the device</li>
+    </ul>
+    <p xml:lang="pt-BR">
+      O open-turzx controla o display USB TURZX / Turing Smart Screen de 3,5" e mostra nele os
+      sensores do seu computador, com um aplicativo moderno para configurar tudo.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/ranieryfialho/open-turzx</url>
+  <url type="bugtracker">https://github.com/ranieryfialho/open-turzx/issues</url>
+  <url type="vcs-browser">https://github.com/ranieryfialho/open-turzx</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Live sensors and display preview</caption>
+      <image>https://raw.githubusercontent.com/ranieryfialho/open-turzx/main/docs/img/painel-retrato.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Theme editor</caption>
+      <image>https://raw.githubusercontent.com/ranieryfialho/open-turzx/main/docs/img/editor.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>AI subscription usage</caption>
+      <image>https://raw.githubusercontent.com/ranieryfialho/open-turzx/main/docs/img/minhas-ias.png</image>
+    </screenshot>
+  </screenshots>
+  <launchable type="desktop-id">dev.rafi.openturzx.desktop</launchable>
+  <provides>
+    <binary>open-turzx</binary>
+    <modalias>usb:v1A86p5722d*</modalias>
+  </provides>
+  <categories>
+    <category>System</category>
+    <category>Monitor</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-11-28">
+      <description>
+        <p>First release: live sensors, pages, themes, theme editor, AI usage and peripherals.</p>
+      </description>
+    </release>
+  </releases>
+</component>

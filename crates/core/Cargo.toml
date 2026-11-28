@@ -1,0 +1,13 @@
+[package]
+name = "open-turzx-core"
+description = "Núcleo do open-turzx: leituras, paletas e compositor do framebuffer do display"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fontdue = "0.9.5"
+
+[dev-dependencies]
+png = "0.18.1"
