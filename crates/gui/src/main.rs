@@ -18,6 +18,7 @@ use slint::{Color, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer, 
 slint::include_modules!();
 
 mod amostras;
+mod bandeja;
 mod display;
 mod editor;
 mod fps;
@@ -257,6 +258,7 @@ fn preferencias_atuais(ui: &AppWindow, themes: &[ThemeDef]) -> preferencias::Pre
         rotacao_segundos: ui.get_rotacao_segundos(),
         travada: ui.get_pagina_travada(),
         pagina: ui.get_display_pagina_nome().to_string(),
+        segundo_plano: ui.get_segundo_plano(),
     }
 }
 
@@ -279,10 +281,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if opts.snapshot.is_none() {
         let fraca = ui.as_weak();
         let primeira = instancia::reivindicar(move || {
-            let _ = fraca.upgrade_in_event_loop(|ui| {
-                ui.window().set_minimized(false);
-                let _ = ui.show();
-            });
+            let _ = fraca.upgrade_in_event_loop(|ui| bandeja::mostrar(&ui));
         });
         if !primeira {
             println!("open-turzx já está aberto; trazendo a janela para a frente.");
@@ -320,6 +319,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_rotacao_auto(p.rotacao_auto);
         ui.set_rotacao_segundos(p.rotacao_segundos);
         ui.set_pagina_travada(p.travada);
+        ui.set_segundo_plano(p.segundo_plano);
         pagina_inicial = PaginaDisplay::de_nome(&p.pagina).unwrap_or(PaginaDisplay::Sistema);
     }
     ui.set_selected_theme(theme as i32);
@@ -345,6 +345,7 @@ fn main() -> Result<(), slint::PlatformError> {
         theme, landscape, girar, display: ponte, editor: None, fps: fps::MonitorFps::new(opts.demo) }));
     refresh(&ui, &mut state.borrow_mut(), &themes.borrow(), &sensors);
 
+    let captura = opts.snapshot.is_some();
     if let Some(path) = opts.snapshot {
         let ui = ui.as_weak();
         // Espera a janela aparecer e as animações iniciais terminarem.
@@ -451,15 +452,6 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
-    if opts.minimizado {
-        // Só depois que a janela existe; antes disso o pedido é ignorado.
-        let ui = ui.as_weak();
-        Timer::single_shot(Duration::from_millis(200), move || {
-            if let Some(ui) = ui.upgrade() {
-                ui.window().set_minimized(true);
-            }
-        });
-    }
     if opts.page == editor::PAGINA {
         editor::abrir(&ui, &mut state.borrow_mut(), &themes.borrow());
         redraw(false);
@@ -469,15 +461,18 @@ fn main() -> Result<(), slint::PlatformError> {
         move |v| state.borrow().display.enviar(display::Pedido::Brilho(v.round().clamp(0.0, 100.0) as u8))
     });
 
+    // Capturas de tela não criam ícone na bandeja.
+    let controle = (!captura).then(|| bandeja::Controle::new(&ui));
+    if let Some(c) = &controle {
+        c.atualizar();
+    }
+
     // Grava as preferências quando alguma muda (conferido junto com o redesenho).
-    let mut salvas = lembrar.then(|| preferencias_atuais(&ui, &themes.borrow()));
-    let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(1000), {
+    let salvas = Rc::new(RefCell::new(lembrar.then(|| preferencias_atuais(&ui, &themes.borrow()))));
+    let salvar: Rc<dyn Fn()> = {
         let (ui, themes) = (ui.as_weak(), themes.clone());
-        move || {
-            redraw(true);
-            ia::atualizar_modelo();
-            if let (Some(anteriores), Some(ui)) = (salvas.as_mut(), ui.upgrade()) {
+        Rc::new(move || {
+            if let (Some(anteriores), Some(ui)) = (salvas.borrow_mut().as_mut(), ui.upgrade()) {
                 let atuais = preferencias_atuais(&ui, &themes.borrow());
                 if atuais != *anteriores {
                     if let Err(e) = atuais.salvar() {
@@ -486,8 +481,44 @@ fn main() -> Result<(), slint::PlatformError> {
                     *anteriores = atuais;
                 }
             }
+        })
+    };
+
+    // Iniciado com o sistema: fica escondido se a bandeja aparecer; sem ela, minimizado.
+    let mut esperando_bandeja = 0u32;
+    if !opts.minimizado || controle.is_none() {
+        ui.show()?;
+    } else if controle.as_ref().is_some_and(|c| !c.ativa()) {
+        esperando_bandeja = 15;
+    }
+
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_millis(1000), {
+        let (ui, controle, salvar) = (ui.as_weak(), controle.clone(), salvar.clone());
+        move || {
+            redraw(true);
+            ia::atualizar_modelo();
+            if let Some(c) = &controle {
+                c.atualizar();
+                if esperando_bandeja > 0 {
+                    esperando_bandeja -= 1;
+                    if c.ativa() {
+                        esperando_bandeja = 0;
+                    } else if esperando_bandeja == 0 {
+                        if let Some(ui) = ui.upgrade() {
+                            let _ = ui.show();
+                            ui.window().set_minimized(true);
+                        }
+                    }
+                }
+            }
+            salvar();
         }
     });
 
-    ui.run()
+    // O laço continua mesmo sem janela visível; sai pelo "Sair" (ou fechando, se o
+    // segundo plano estiver desligado).
+    slint::run_event_loop_until_quit()?;
+    salvar();
+    Ok(())
 }

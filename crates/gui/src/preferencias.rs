@@ -22,6 +22,8 @@ pub struct Preferencias {
     pub travada: bool,
     /// Página do display ao fechar (nome mostrado, ex.: "Sistema").
     pub pagina: String,
+    /// Fechar a janela mantém o app rodando.
+    pub segundo_plano: bool,
 }
 
 impl Default for Preferencias {
@@ -37,6 +39,7 @@ impl Default for Preferencias {
             rotacao_segundos: 30,
             travada: false,
             pagina: String::new(),
+            segundo_plano: true,
         }
     }
 }
@@ -81,6 +84,7 @@ impl Preferencias {
                 "rotacao_auto" => p.rotacao_auto = booleano().unwrap_or(p.rotacao_auto),
                 "pagina_travada" => p.travada = booleano().unwrap_or(p.travada),
                 "pagina" => p.pagina = valor.to_string(),
+                "segundo_plano" => p.segundo_plano = booleano().unwrap_or(p.segundo_plano),
                 "rotacao_segundos" => {
                     p.rotacao_segundos = valor.parse::<i32>().map(|s| s.clamp(5, 3600)).unwrap_or(p.rotacao_segundos)
                 }
@@ -94,7 +98,7 @@ impl Preferencias {
         format!(
             "# Preferências do open-turzx (geradas pelo app)\n\
              tema={}\nbrilho={:.0}\npaisagem={}\ngirar_180={}\npagina_ias={}\n\
-             pagina_perifericos={}\nrotacao_auto={}\nrotacao_segundos={}\npagina_travada={}\npagina={}\n",
+             pagina_perifericos={}\nrotacao_auto={}\nrotacao_segundos={}\npagina_travada={}\npagina={}\nsegundo_plano={}\n",
             self.tema,
             self.brilho,
             self.paisagem,
@@ -104,7 +108,8 @@ impl Preferencias {
             self.rotacao_auto,
             self.rotacao_segundos,
             self.travada,
-            self.pagina
+            self.pagina,
+            self.segundo_plano
         )
     }
 }
@@ -126,6 +131,7 @@ mod tests {
             rotacao_segundos: 120,
             travada: true,
             pagina: "Minhas IAs".into(),
+            segundo_plano: false,
         };
         assert_eq!(Preferencias::de_texto(&p.para_texto()), p);
     }

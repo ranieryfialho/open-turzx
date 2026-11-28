@@ -2,6 +2,8 @@ import { Slider, Switch, LineEdit, Button, ListView } from "std-widgets.slint";
 import { Theme, SensorData, ThemeInfo, IaJanela, IaConta, IaProvedor, Periferico, InfoLinha, EditorCor } from "theme.slint";
 import { Card, NavItem, StatusPill, SensorCard, ThemeChip, LinkButton, Chip, IaContaCard, PerifericoChip, PerifericoLinha, SetaPagina, LinhaConfig, SlotCor, Amostra, BotaoCadeado } from "components.slint";
 
+import { Bandeja } from "bandeja.slint";
+export { Bandeja }
 export { Theme, SensorData, ThemeInfo, IaJanela, IaConta, IaProvedor, Periferico, InfoLinha, EditorCor }
 
 export component AppWindow inherits Window {
@@ -97,7 +99,7 @@ export component AppWindow inherits Window {
 
     // ── Configurações ──
     in property <[InfoLinha]> meu-computador;
-    in property <string> versao: "0.1.1";
+    in property <string> versao: "0.1.2";
     in-out property <bool> iniciar-com-sistema;
     // ── FPS (MangoHud) ──
     in-out property <bool> fps-ativo;
@@ -106,6 +108,9 @@ export component AppWindow inherits Window {
     callback fps-mudou(bool);
     in property <string> inicializacao-aviso;
     callback iniciar-com-sistema-mudou(bool);
+    /// Fechar a janela mantém o app rodando (ícone na bandeja).
+    in-out property <bool> segundo-plano: true;
+    callback sair();
 
     property <[string]> page-titles: ["Painel", "Minhas IAs", "Temas", "Editor", "Dispositivo", "Configurações"];
     property <[string]> page-subtitles: [
@@ -923,6 +928,20 @@ export component AppWindow inherits Window {
                                 font-size: 11px;
                                 color: Theme.accent;
                                 wrap: word-wrap;
+                            }
+                            LinhaConfig {
+                                titulo: "Continuar em segundo plano";
+                                descricao: "Fechar a janela mantém o display atualizando, com um ícone na barra.";
+                                Switch {
+                                    checked <=> root.segundo-plano;
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: end;
+                                Button {
+                                    text: "Sair do open-turzx";
+                                    clicked => { root.sair(); }
+                                }
                             }
                         }
                     }

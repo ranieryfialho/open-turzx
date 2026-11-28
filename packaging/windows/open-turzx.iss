@@ -1,8 +1,8 @@
 ; Instalador do open-turzx para Windows (Inno Setup 6).
-; Gerar: iscc /DVersao=0.1.1 /DBinario=..\..\target\release\open-turzx.exe packaging\windows\open-turzx.iss
+; Gerar: iscc /DVersao=0.1.2 /DBinario=..\..\target\release\open-turzx.exe packaging\windows\open-turzx.iss
 
 #ifndef Versao
-  #define Versao "0.1.1"
+  #define Versao "0.1.2"
 #endif
 #ifndef Binario
   #define Binario "..\..\target\release\open-turzx.exe"
@@ -28,6 +28,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; Instala só para o usuário quando não for administrador.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+; Na bandeja, o pedido comum de fechar só esconde a janela: força o encerramento
+; para atualizar ou desinstalar.
+CloseApplications=force
 
 [Languages]
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"

@@ -14,13 +14,13 @@ path = "src/main.rs"
 [dependencies]
 directories = "6.0.0"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
-open-turzx-ai-usage = { version = "0.1.1", path = "../ai-usage" }
+open-turzx-ai-usage = { version = "0.1.2", path = "../ai-usage" }
 open-turzx-core = { path = "../core" }
-open-turzx-display = { version = "0.1.1", path = "../display" }
-open-turzx-peripherals = { version = "0.1.1", path = "../peripherals" }
-open-turzx-sensors = { version = "0.1.1", path = "../sensors" }
+open-turzx-display = { version = "0.1.2", path = "../display" }
+open-turzx-peripherals = { version = "0.1.2", path = "../peripherals" }
+open-turzx-sensors = { version = "0.1.2", path = "../sensors" }
 png = "0.18.1"
-slint = "1.8"
+slint = { version = "1.19", features = ["system-tray"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
@@ -34,6 +34,8 @@ winresource = "0.1"
 # o que facilita AppImage/Flatpak e distros imutáveis. Versão deve acompanhar a do Slint.
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { version = "0.12", default-features = false, features = ["system", "fontconfig-dlopen"] }
+# Saber se há uma bandeja (StatusNotifierWatcher) no D-Bus da sessão.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 # ── Pacotes Linux ──
 # .deb: cargo deb -p open-turzx-gui --no-build   (veja packaging/build-linux.sh)

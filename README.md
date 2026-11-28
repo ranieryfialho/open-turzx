@@ -149,6 +149,17 @@ O MangoHud grava uma linha por quadro (`log_interval=0`, ~50 MB por hora de jogo
 apaga o log 2 minutos depois que o jogo fecha.
 Teste rápido: `cargo run -p open-turzx-sensors --example fps`. No Windows ainda não há FPS.
 
+## Segundo plano
+
+Fechar a janela não para o monitoramento: o app fica na bandeja do sistema (barra do KDE,
+área de notificação do Windows, barra de menus do macOS) com o display atualizando. Clique no
+ícone para abrir; o menu tem próxima página, travar página e **Sair**. Em Configurações dá para
+desligar "Continuar em segundo plano" (aí fechar encerra o app).
+
+No macOS, reabra a janela pelo ícone da barra de menus (clicar no ícone do Dock ainda não
+reabre). No GNOME é preciso a extensão *AppIndicator and KStatusNotifierItem Support*; sem uma bandeja,
+fechar a janela apenas a minimiza.
+
 ## Temas e preferências
 
 ![Editor de temas](docs/img/editor.png)

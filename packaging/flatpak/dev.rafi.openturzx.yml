@@ -30,6 +30,8 @@ finish-args:
   - --system-talk-name=org.freedesktop.UPower
   # Tokens das IAs no cofre do sistema.
   - --talk-name=org.freedesktop.secrets
+  # Ícone na bandeja (o app continua monitorando com a janela fechada).
+  - --talk-name=org.kde.StatusNotifierWatcher
   # "Iniciar com o sistema" grava o atalho em ~/.config/autostart.
   - --filesystem=xdg-config/autostart:create
 build-options:

@@ -1,0 +1,37 @@
+// Ícone na bandeja do sistema: o app continua monitorando com a janela fechada.
+export component Bandeja inherits SystemTrayIcon {
+    in-out property <bool> travada;
+    in property <string> estado: "open-turzx";
+    callback abrir();
+    callback proxima-pagina();
+    callback travar(bool);
+    callback sair();
+
+    icon: @image-url("../../../packaging/linux/icons/dev.rafi.openturzx-64.png");
+    title: "open-turzx";
+    tooltip: root.estado;
+    clicked => { root.abrir(); }
+
+    Menu {
+        MenuItem {
+            title: "Abrir open-turzx";
+            activated => { root.abrir(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Próxima página do display";
+            activated => { root.proxima-pagina(); }
+        }
+        MenuItem {
+            title: "Travar a página";
+            checkable: true;
+            checked <=> root.travada;
+            activated => { root.travar(root.travada); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Sair";
+            activated => { root.sair(); }
+        }
+    }
+}
