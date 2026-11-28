@@ -134,13 +134,15 @@ FPS "do sistema": só a camada que desenha os quadros do jogo sabe. O open-turzx
 **MangoHud** para isso, sem nada visível na tela:
 
 - Em Dispositivo, ligue **"Mostrar FPS na página Sistema"**. O app acrescenta um bloco
-  marcado ao `~/.config/MangoHud/MangoHud.conf` (log em memória, overlay transparente) e
+  marcado ao `~/.config/MangoHud/MangoHud.conf` (log por quadro, overlay transparente) e
   `MANGOHUD=1` em `~/.config/environment.d/`. Vale para jogos Vulkan, o que inclui
   praticamente todos via Proton, **a partir do próximo login**. Desligar desfaz tudo.
 - Quem já usa o MangoHud com configuração própria continua vendo o overlay como antes; se
   já tiver um `output_folder`, o app lê de lá.
 - Jogos nativos em OpenGL: Steam → Propriedades → Opções de inicialização →
-  `mangohud %command%`.
+  `mangohud %command%`. O mesmo comando serve para qualquer jogo antes do próximo login.
+- Se um jogo do Steam estiver aberto sem o MangoHud, o app e o display avisam, com um botão
+  **"Copiar comando"** na janela (a detecção só lê o `/proc`; Linux, fora do Flatpak).
 - Com `no_display` o MangoHud não grava o log; por isso o overlay fica transparente
   (`alpha=0`) em vez de escondido.
 

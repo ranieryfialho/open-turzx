@@ -31,6 +31,17 @@ pub struct Readings {
     pub fps: Option<f32>,
     /// Frame time recente normalizado (0–1, pico = engasgo), do mais antigo para o mais novo.
     pub frametimes: Vec<f32>,
+    /// Jogo aberto sem como medir o FPS: sem `fps`, o rodapé explica o que fazer.
+    pub sem_fps: Option<SemFps>,
+}
+
+/// Aviso do rodapé quando há um jogo aberto e nenhum FPS.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SemFps {
+    pub titulo: String,
+    pub instrucao: String,
+    /// Comando a destacar (vazio = nenhum).
+    pub comando: String,
 }
 
 /// Textos mostrados no display. Quem chama formata (idioma, unidades).
@@ -499,8 +510,14 @@ pub fn render(readings: &Readings, palette: &Palette, landscape: bool) -> Frame 
         frame.texto(valor, &f.negrito, 13.0, bar.x1, base, palette.text, Alinhamento::Direita);
     }
 
+    let aviso = readings.sem_fps.as_ref().filter(|_| readings.fps.is_none());
     if layout.faixa {
-        frame.faixa_rodape(readings, palette, &layout.graph);
+        match aviso {
+            Some(a) => frame.faixa_aviso(a, palette, &layout.graph),
+            None => frame.faixa_rodape(readings, palette, &layout.graph),
+        }
+    } else if let Some(a) = aviso {
+        frame.aviso_retrato(a, palette, &layout.graph);
     } else {
         match readings.fps {
             Some(fps) => {
@@ -650,6 +667,34 @@ impl Frame {
         self.texto("FPS", &f.medio, 12.0, centro_x, g.y + 44.0, palette.accents[2], Alinhamento::Centro);
         self.sparkline(grafico, g, cor_grafico);
         self.texto(legenda, &f.medio, 9.5, g.x + g.w / 2.0, g.y + g.h + 13.0, palette.text_dim, Alinhamento::Centro);
+    }
+
+    /// Faixa do rodapé (paisagem) quando o jogo aberto não informa o FPS.
+    fn faixa_aviso(&mut self, a: &SemFps, palette: &Palette, g: &GraphSpec) {
+        let f = fontes();
+        let topo = g.y - 12.0;
+        self.capsule(20.0, topo, self.width as f32 - 20.0, topo, 0.6, palette.track, 1.0);
+        let (cx, largura) = (self.width as f32 / 2.0, self.width as f32 - 40.0);
+        let titulo = encurtar(&a.titulo, &f.negrito, 15.0, largura);
+        self.texto(&titulo, &f.negrito, 15.0, cx, g.y + 8.0, palette.text, Alinhamento::Centro);
+        let px = caber(&a.instrucao, &f.medio, 12.0, largura);
+        self.texto(&a.instrucao, &f.medio, px, cx, g.y + 25.0, palette.text_dim, Alinhamento::Centro);
+        if !a.comando.is_empty() {
+            let w = largura_texto(&a.comando, &f.negrito, 17.0) + 28.0;
+            self.rect_arredondado(cx - w / 2.0, g.y + 32.0, w, 25.0, 8.0, palette.track, 1.0);
+            self.texto(&a.comando, &f.negrito, 17.0, cx, g.y + 50.0, palette.text, Alinhamento::Centro);
+        }
+    }
+
+    /// O mesmo aviso no espaço do gráfico em retrato: título e comando (ou instrução).
+    fn aviso_retrato(&mut self, a: &SemFps, palette: &Palette, g: &GraphSpec) {
+        let f = fontes();
+        let (cx, largura) = (g.x + g.w / 2.0, g.w);
+        let titulo = encurtar(&a.titulo, &f.medio, 12.0, largura);
+        self.texto(&titulo, &f.medio, 12.0, cx, g.y + 11.0, palette.text_dim, Alinhamento::Centro);
+        let destaque = if a.comando.is_empty() { &a.instrucao } else { &a.comando };
+        let px = caber(destaque, &f.negrito, 15.0, largura);
+        self.texto(destaque, &f.negrito, px, cx, g.y + 28.0, palette.text, Alinhamento::Centro);
     }
 
     fn rodape_omitidos(&mut self, omitidos: usize, palette: &Palette) {

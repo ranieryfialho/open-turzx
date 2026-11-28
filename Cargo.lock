@@ -3589,7 +3589,7 @@ dependencies = [
 
 [[package]]
 name = "open-turzx-ai-usage"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -3606,7 +3606,7 @@ dependencies = [
 
 [[package]]
 name = "open-turzx-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "fontdue",
  "png",
@@ -3614,7 +3614,7 @@ dependencies = [
 
 [[package]]
 name = "open-turzx-display"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "open-turzx-core",
  "serialport",
@@ -3622,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "open-turzx-gui"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "chrono",
  "directories",
@@ -3642,7 +3642,7 @@ dependencies = [
 
 [[package]]
 name = "open-turzx-peripherals"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "windows 0.58.0",
  "zbus 5.19.0",
@@ -3650,7 +3650,7 @@ dependencies = [
 
 [[package]]
 name = "open-turzx-sensors"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "nvml-wrapper",
  "sysinfo",

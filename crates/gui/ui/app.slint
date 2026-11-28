@@ -1,6 +1,6 @@
 import { Slider, Switch, LineEdit, Button, ListView } from "std-widgets.slint";
 import { Theme, SensorData, ThemeInfo, IaJanela, IaConta, IaProvedor, Periferico, InfoLinha, EditorCor } from "theme.slint";
-import { Card, NavItem, StatusPill, SensorCard, ThemeChip, LinkButton, Chip, IaContaCard, PerifericoChip, PerifericoLinha, SetaPagina, LinhaConfig, SlotCor, Amostra, BotaoCadeado } from "components.slint";
+import { Card, NavItem, StatusPill, SensorCard, ThemeChip, LinkButton, Chip, IaContaCard, PerifericoChip, PerifericoLinha, SetaPagina, LinhaConfig, SlotCor, Amostra, BotaoCadeado, ComandoCopiavel } from "components.slint";
 
 import { Bandeja } from "bandeja.slint";
 export { Bandeja }
@@ -99,13 +99,17 @@ export component AppWindow inherits Window {
 
     // ── Configurações ──
     in property <[InfoLinha]> meu-computador;
-    in property <string> versao: "0.1.3";
+    in property <string> versao: "0.1.4";
     in-out property <bool> iniciar-com-sistema;
     // ── FPS (MangoHud) ──
     in-out property <bool> fps-ativo;
     in property <string> fps-status;
     in property <string> fps-aviso;
     callback fps-mudou(bool);
+    /// Jogo aberto sem o MangoHud (vazio = nenhum).
+    in property <string> fps-sem-jogo;
+    in property <string> fps-comando;
+    in property <bool> fps-mangohud-instalado: true;
     in property <string> inicializacao-aviso;
     callback iniciar-com-sistema-mudou(bool);
     /// Fechar a janela mantém o app rodando (ícone na bandeja).
@@ -245,6 +249,43 @@ export component AppWindow inherits Window {
                             connected: root.connected;
                             label: root.connected ? root.device-label : "Display desconectado";
                         }
+                    }
+                }
+            }
+
+            // Jogo aberto sem FPS: o que fazer, em qualquer página.
+            if root.fps-sem-jogo != "": Rectangle {
+                vertical-stretch: 0;
+                border-radius: Theme.radius-sm;
+                background: #f59e0b14;
+                border-width: 1px;
+                border-color: #f59e0b66;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 3px;
+                        Text {
+                            text: root.fps-sem-jogo + " está sem FPS";
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.fps-mangohud-instalado
+                                ? "No Steam, abra as Propriedades do jogo, cole o comando em Opções de inicialização e reabra o jogo. Se já houver algo escrito, ponha mangohud antes de %command%."
+                                : "O MangoHud não foi encontrado. Instale-o pela sua distribuição e reabra o jogo.";
+                            font-size: 11px;
+                            color: Theme.text-dim;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if root.fps-mangohud-instalado: VerticalLayout {
+                        alignment: center;
+                        ComandoCopiavel { comando: root.fps-comando; }
                     }
                 }
             }
@@ -747,7 +788,7 @@ export component AppWindow inherits Window {
                             titulo: "Mostrar FPS na página Sistema";
                             descricao: root.fps-ativo
                                 ? root.fps-status
-                                : "Usa o MangoHud, invisível, nos jogos Vulkan/Proton. Não precisa mudar nada no Steam.";
+                                : "Usa o MangoHud, invisível, para medir os quadros dos jogos.";
                             Switch {
                                 checked <=> root.fps-ativo;
                                 toggled => { root.fps-mudou(self.checked); }
@@ -788,12 +829,13 @@ export component AppWindow inherits Window {
                                     }
                                     Text {
                                         horizontal-stretch: 1;
-                                        text: "Manual: jogos nativos de Linux em OpenGL (ex.: Vampire Survivors). No Steam, Propriedades → Opções de inicialização: mangohud %command% (uma vez por jogo).";
+                                        text: "Manual: jogos nativos de Linux em OpenGL (ex.: Vampire Survivors), ou qualquer jogo que fique sem FPS. No Steam, Propriedades → Opções de inicialização (uma vez por jogo):";
                                         font-size: 11px;
                                         color: Theme.text;
                                         wrap: word-wrap;
                                     }
                                 }
+                                ComandoCopiavel { comando: root.fps-comando; }
                             }
                         }
                         if root.fps-aviso != "": Text {

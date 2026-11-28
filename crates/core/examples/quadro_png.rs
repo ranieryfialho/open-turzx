@@ -1,7 +1,7 @@
 //! Salva um quadro de exemplo como PNG, em tamanho real (para revisar o layout).
-//! `cargo run -p open-turzx-core --example quadro_png -- saida.png [--paisagem] [--ias | --perifericos]`
+//! `cargo run -p open-turzx-core --example quadro_png -- saida.png [--paisagem] [--ias | --perifericos | --sem-fps]`
 
-use open_turzx_core::{render_pagina, ContaIa, Indicador, JanelaIa, Pagina, Palette, Periferico, Readings, Rgb, Textos};
+use open_turzx_core::{render_pagina, ContaIa, Indicador, JanelaIa, Pagina, Palette, Periferico, Readings, Rgb, SemFps, Textos};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,6 +44,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         textos,
         fps: com_fps.then_some(144.0),
         frametimes: if com_fps { frametimes } else { Vec::new() },
+        // --sem-fps: jogo aberto sem o MangoHud.
+        sem_fps: args.iter().any(|a| a == "--sem-fps").then(|| SemFps {
+            titulo: "Sem FPS: Magic: The Gathering Arena".into(),
+            instrucao: "No Steam, nas opções de inicialização do jogo:".into(),
+            comando: "mangohud %command%".into(),
+        }),
     };
     let janela = |rotulo: &str, u: f32, reseta: &str| JanelaIa { rotulo: rotulo.into(), fracao: Some(u), reseta: reseta.into() };
     let contas = vec![

@@ -18,6 +18,7 @@ use sysinfo::{CpuRefreshKind, MemoryRefreshKind, Networks, RefreshKind, System};
 
 pub mod fps;
 mod hardware;
+pub mod jogos;
 #[cfg(target_os = "linux")]
 mod linux;
 

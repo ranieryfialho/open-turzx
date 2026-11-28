@@ -1,8 +1,8 @@
 ; Instalador do open-turzx para Windows (Inno Setup 6).
-; Gerar: iscc /DVersao=0.1.3 /DBinario=..\..\target\release\open-turzx.exe packaging\windows\open-turzx.iss
+; Gerar: iscc /DVersao=0.1.4 /DBinario=..\..\target\release\open-turzx.exe packaging\windows\open-turzx.iss
 
 #ifndef Versao
-  #define Versao "0.1.3"
+  #define Versao "0.1.4"
 #endif
 #ifndef Binario
   #define Binario "..\..\target\release\open-turzx.exe"

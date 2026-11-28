@@ -2,7 +2,9 @@
 
 use std::collections::VecDeque;
 
+use open_turzx_core::SemFps;
 use open_turzx_sensors::fps::{self, LeitorFps};
+use open_turzx_sensors::jogos;
 
 /// Quadros guardados (~8 s a 144 FPS).
 const QUADROS: usize = 1200;
@@ -10,6 +12,8 @@ const QUADROS: usize = 1200;
 const JANELA_MS: f32 = 5000.0;
 /// Colunas do gráfico; cada uma mostra o pior quadro do seu trecho.
 const COLUNAS: usize = 90;
+/// De quantas em quantas leituras procurar um jogo sem o MangoHud.
+const PROCURA_A_CADA: u32 = 5;
 
 pub struct MonitorFps {
     leitor: Option<LeitorFps>,
@@ -17,13 +21,15 @@ pub struct MonitorFps {
     passo: u32,
     jogo: Option<String>,
     frametimes: VecDeque<f32>,
+    /// Jogo do Steam rodando sem o MangoHud.
+    sem_mangohud: Option<String>,
 }
 
 impl MonitorFps {
     pub fn new(demo: bool) -> Self {
         // Logs de versões anteriores do app eram por intervalo; agora é por quadro.
         let _ = fps::atualizar_bloco();
-        let mut m = Self { leitor: None, demo, passo: 0, jogo: None, frametimes: VecDeque::new() };
+        let mut m = Self { leitor: None, demo, passo: 0, jogo: None, frametimes: VecDeque::new(), sem_mangohud: None };
         m.recarregar();
         m
     }
@@ -35,6 +41,7 @@ impl MonitorFps {
         if self.leitor.is_none() {
             self.jogo = None;
             self.frametimes.clear();
+            self.sem_mangohud = None;
         }
     }
 
@@ -45,6 +52,9 @@ impl MonitorFps {
     /// Uma leitura por segundo.
     pub fn avancar(&mut self) {
         self.passo += 1;
+        if self.leitor.is_some() && !self.demo && self.passo % PROCURA_A_CADA == 1 {
+            self.sem_mangohud = jogos::jogo_sem_mangohud();
+        }
         let novos = if self.demo {
             // ~144 FPS com um engasgo de vez em quando.
             let n = self.passo;
@@ -113,7 +123,26 @@ impl MonitorFps {
         colunas.iter().map(|v| v / escala).collect()
     }
 
+    /// Jogo aberto sem o MangoHud, enquanto nenhum outro estiver informando o FPS.
+    pub fn jogo_sem_mangohud(&self) -> Option<&str> {
+        self.sem_mangohud.as_deref().filter(|_| self.jogo.is_none())
+    }
+
+    /// O aviso desse jogo no display.
+    pub fn aviso_display(&self) -> Option<SemFps> {
+        let jogo = self.jogo_sem_mangohud()?;
+        let (instrucao, comando) = if jogos::mangohud_instalado() {
+            ("No Steam, nas opções de inicialização do jogo:", jogos::COMANDO)
+        } else {
+            ("Instale o MangoHud no computador.", "")
+        };
+        Some(SemFps { titulo: format!("Sem FPS: {jogo}"), instrucao: instrucao.into(), comando: comando.into() })
+    }
+
     pub fn status(&self) -> String {
+        if let Some(jogo) = self.jogo_sem_mangohud() {
+            return format!("{jogo} está aberto sem o MangoHud.");
+        }
         match (&self.jogo, self.fps()) {
             (Some(jogo), Some(fps)) => format!("{jogo} · {fps:.0} FPS · {} ms", format!("{:.1}", 1000.0 / fps).replace('.', ",")),
             (Some(jogo), None) => format!("{jogo} · aguardando quadros"),

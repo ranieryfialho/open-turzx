@@ -145,9 +145,11 @@ fn refresh(ui: &AppWindow, state: &mut State, themes: &[ThemeDef], sensors: &Vec
         textos: l.textos_display(),
         fps: state.fps.fps(),
         frametimes: state.fps.serie(),
+        sem_fps: state.fps.aviso_display(),
     };
     ui.set_fps_ativo(state.fps.ativo());
     ui.set_fps_status(state.fps.status().into());
+    ui.set_fps_sem_jogo(state.fps.jogo_sem_mangohud().unwrap_or_default().into());
     // Páginas extras só entram na rotação quando ativadas e com algo para mostrar.
     let contas = ia::contas_display();
     let perifericos = perifericos::para_display();
@@ -427,6 +429,8 @@ fn main() -> Result<(), slint::PlatformError> {
         inicializacao::atualizar_se_ativo();
         ui.set_iniciar_com_sistema(inicializacao::ativo());
     }
+    ui.set_fps_comando(open_turzx_sensors::jogos::COMANDO.into());
+    ui.set_fps_mangohud_instalado(open_turzx_sensors::jogos::mangohud_instalado());
     ui.on_fps_mudou({
         let (ui, state, redraw) = (ui.as_weak(), state.clone(), redraw.clone());
         move |ligar| {
