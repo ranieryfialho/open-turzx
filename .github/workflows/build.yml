@@ -140,7 +140,9 @@ jobs:
       - name: flatpak-builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+          # Com os recomendados e o leitor de SVG: sem eles o "appstreamcli compose" do fim do
+          # build não consegue ler o ícone (file-read-error).
+          sudo apt-get install -y flatpak flatpak-builder appstream appstream-compose librsvg2-common
           flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
       - uses: actions/cache@v4
@@ -156,6 +158,14 @@ jobs:
           flatpak build-bundle repo open-turzx.flatpak dev.rafi.openturzx \
               --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
           ls -lh open-turzx.flatpak
+
+      - name: Detalhes dos metadados (se falhar)
+        if: failure()
+        run: |
+          appstreamcli --version
+          appstreamcli compose --prefix=/ --origin=flatpak --result-root=/tmp/compose \
+              --data-dir=/tmp/compose/data --icons-dir=/tmp/compose/icons \
+              --components=dev.rafi.openturzx --print-report=full build-flatpak/files || true
 
       - name: Publicar na Release
         if: startsWith(github.ref, 'refs/tags/v')
