@@ -54,6 +54,11 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.3" date="2026-11-28">
+      <description>
+        <p>Fixes FPS not showing for Windows games run through Proton.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-11-28">
       <description>
         <p>Closing the window keeps monitoring, with a system tray icon.</p>

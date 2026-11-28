@@ -145,8 +145,9 @@ FPS "do sistema": só a camada que desenha os quadros do jogo sabe. O open-turzx
   (`alpha=0`) em vez de escondido.
 
 O MangoHud grava uma linha por quadro (`log_interval=0`, ~50 MB por hora de jogo) em
-`$XDG_RUNTIME_DIR/open-turzx/mangohud` (memória); o app lê só o trecho novo a cada segundo e
-apaga o log 2 minutos depois que o jogo fecha.
+`~/.cache/open-turzx/mangohud`; o app lê só o trecho novo a cada segundo e apaga o log
+2 minutos depois que o jogo fecha. A pasta fica na pasta pessoal porque os jogos do Proton
+rodam num contêiner que não enxerga o `/run/user` nem o `/tmp` do sistema.
 Teste rápido: `cargo run -p open-turzx-sensors --example fps`. No Windows ainda não há FPS.
 
 ## Segundo plano

@@ -5,8 +5,8 @@
 //! grava um CSV durante a partida. Com `log_interval=0` é uma linha por quadro, com o
 //! frame time daquele quadro: dá para ver engasgos, não só a média. Aqui lemos, a cada
 //! chamada, só as linhas novas do CSV mais recente. Os logs vão para
-//! `$XDG_RUNTIME_DIR` (memória, ~50 MB por hora de jogo) e são apagados logo depois
-//! que o jogo fecha.
+//! `~/.cache/open-turzx/mangohud` (~50 MB por hora de jogo) e são apagados logo
+//! depois que o jogo fecha.
 //!
 //! Observação: com `no_display` o MangoHud não grava o log. Por isso o modo
 //! automático deixa o overlay "visível" porém transparente (`alpha=0`).
@@ -39,10 +39,15 @@ pub struct Quadros {
     pub frametimes: Vec<f32>,
 }
 
-/// Pasta própria para os logs (em memória quando há `XDG_RUNTIME_DIR`).
+/// Pasta própria para os logs.
+///
+/// Precisa ficar na pasta pessoal: jogos do Proton rodam num contêiner (pressure-vessel)
+/// com `/run/user/<uid>` e `/tmp` próprios, e um log pedido ali nunca é gravado.
 pub fn pasta_propria() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
+    std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .unwrap_or_else(std::env::temp_dir)
         .join("open-turzx")
         .join("mangohud")
@@ -258,6 +263,10 @@ impl LeitorFps {
     /// CSV com linha nova há menos de `VALIDADE`; de quebra, apaga logs velhos da nossa pasta.
     fn mais_recente(&mut self) -> Option<PathBuf> {
         let agora = SystemTime::now();
+        // O MangoHud não cria a pasta: se alguém limpar o cache, ela volta para o próximo jogo.
+        if self.propria && !self.pasta.is_dir() {
+            let _ = fs::create_dir_all(&self.pasta);
+        }
         let entradas = fs::read_dir(&self.pasta).ok()?;
         let mut recente: Option<(SystemTime, PathBuf)> = None;
         let limpar = self.propria && self.ultima_limpeza.is_none_or(|t| agora.duration_since(t).unwrap_or_default() > Duration::from_secs(30));
@@ -340,6 +349,21 @@ mod tests {
     }
 
     #[test]
+    fn pasta_visivel_dentro_do_proton() {
+        let p = pasta_propria();
+        assert!(!p.starts_with("/run"), "{p:?}");
+        assert!(p.ends_with("open-turzx/mangohud"));
+    }
+
+    #[test]
+    fn atualiza_bloco_antigo() {
+        let antigo = "# >>> open-turzx: FPS no display (gerado pelo app; desligue pelo app)\noutput_folder=/run/user/1000/open-turzx/mangohud\n# <<< open-turzx\n";
+        let novo = editar_config(antigo, true, Path::new("/home/u/.cache/open-turzx/mangohud"));
+        assert!(!novo.contains("/run/user"));
+        assert!(novo.contains("output_folder=/home/u/.cache/open-turzx/mangohud"));
+    }
+
+    #[test]
     fn nome_do_jogo() {
         assert_eq!(jogo_do_arquivo(Path::new("/x/Cyberpunk2077_2026-11-28_12-53-38.csv")), "Cyberpunk2077");
         assert_eq!(jogo_do_arquivo(Path::new("/x/my_game_2026-11-28_12-53-38.csv")), "my_game");
@@ -348,11 +372,11 @@ mod tests {
 
     #[test]
     fn edita_config_sem_mexer_no_resto() {
-        let pasta = Path::new("/run/user/1000/open-turzx/mangohud");
+        let pasta = Path::new("/home/u/.cache/open-turzx/mangohud");
         let original = "fps_only\nposition=top-right\n";
         let ligado = editar_config(original, true, pasta);
         assert!(ligado.starts_with(original));
-        assert!(ligado.contains("output_folder=/run/user/1000/open-turzx/mangohud\nautostart_log=1"));
+        assert!(ligado.contains("output_folder=/home/u/.cache/open-turzx/mangohud\nautostart_log=1"));
         assert!(!ligado.contains("alpha=0"), "quem já usa o overlay continua vendo");
         let invisivel = editar_config("", true, pasta);
         assert!(invisivel.contains("alpha=0\nbackground_alpha=0"));
