@@ -14,11 +14,11 @@ path = "src/main.rs"
 [dependencies]
 directories = "6.0.0"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
-open-turzx-ai-usage = { version = "0.1.0", path = "../ai-usage" }
+open-turzx-ai-usage = { version = "0.1.1", path = "../ai-usage" }
 open-turzx-core = { path = "../core" }
-open-turzx-display = { version = "0.1.0", path = "../display" }
-open-turzx-peripherals = { version = "0.1.0", path = "../peripherals" }
-open-turzx-sensors = { version = "0.1.0", path = "../sensors" }
+open-turzx-display = { version = "0.1.1", path = "../display" }
+open-turzx-peripherals = { version = "0.1.1", path = "../peripherals" }
+open-turzx-sensors = { version = "0.1.1", path = "../sensors" }
 png = "0.18.1"
 slint = "1.8"
 
