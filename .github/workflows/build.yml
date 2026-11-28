@@ -64,7 +64,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev binutils file git
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -119,21 +119,33 @@ jobs:
   flatpak:
     needs: preparar
     if: ${{ !cancelled() && !failure() }}
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
-      options: --privileged
+    # Direto no runner: a imagem de contêiner do Flathub falha ao atualizar o SDK que já
+    # vem instalado nela ("Invalid cross-device link" no overlay do Docker).
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
+      - name: flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - uses: actions/cache@v4
         with:
-          bundle: open-turzx.flatpak
-          manifest-path: packaging/flatpak/dev.rafi.openturzx.yml
-          cache-key: flatpak-${{ hashFiles('Cargo.lock') }}
-          upload-artifact: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          path: .flatpak-builder
+          key: flatpak-${{ hashFiles('Cargo.lock', 'packaging/flatpak/*.yml') }}
+          restore-keys: flatpak-
+
+      - name: Gerar o .flatpak
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+              --repo=repo build-flatpak packaging/flatpak/dev.rafi.openturzx.yml
+          flatpak build-bundle repo open-turzx.flatpak dev.rafi.openturzx \
+              --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          ls -lh open-turzx.flatpak
 
       - name: Publicar na Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -141,3 +153,11 @@ jobs:
         with:
           files: open-turzx.flatpak
           fail_on_unmatched_files: true
+
+      - name: Guardar como artefato (sem tag)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-turzx-flatpak
+          path: open-turzx.flatpak
+          retention-days: 7

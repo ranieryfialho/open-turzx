@@ -56,3 +56,4 @@ modules:
           - dist
           - build-flatpak
           - .flatpak-builder
+          - repo
