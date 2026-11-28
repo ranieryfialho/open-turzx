@@ -1,6 +1,6 @@
 name: Build do app
 
-# Gera os pacotes (Linux e Windows) e publica cada um direto na Release da tag, no GitHub.
+# Gera os pacotes (Linux, Windows e macOS) e publica cada um direto na Release da tag, no GitHub.
 #   Nova versão: suba "version" em Cargo.toml (workspace.package) e a <release> do
 #   packaging/linux/dev.rafi.openturzx.metainfo.xml, depois
 #   git tag v0.2.0 && git push --tags      (ou Actions > Run workflow, que só gera os pacotes)
@@ -53,6 +53,11 @@ jobs:
             artifacts: |
               dist/*-setup.exe
               dist/*-portatil.zip
+          - nome: macos
+            os: macos-latest
+            container: ""
+            artifacts: |
+              dist/*.dmg
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     permissions:
@@ -85,6 +90,11 @@ jobs:
       - name: Gerar pacotes Linux
         if: matrix.nome == 'linux'
         run: packaging/build-linux.sh --sem-conteiner
+
+      # ── macOS: open-turzx.app universal (Apple Silicon + Intel) num .dmg ──
+      - name: Gerar .dmg
+        if: matrix.nome == 'macos'
+        run: packaging/build-macos.sh
 
       # ── Windows: instalador (Inno Setup) e .zip portátil ──
       - name: Compilar (Windows)

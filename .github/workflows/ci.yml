@@ -1,6 +1,6 @@
 name: Verificação
 
-# Lint e testes a cada push na main e em pull requests. Os pacotes ficam no build.yml.
+# Lint e testes (Linux, Windows e macOS) a cada push na main e em pull requests. Os pacotes ficam no build.yml.
 on:
   push:
     branches: [ "main" ]
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, windows-latest ]
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read

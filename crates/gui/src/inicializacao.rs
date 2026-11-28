@@ -4,6 +4,7 @@
 //!   GNOME, KDE, XFCE...). No AppImage aponta para o próprio `.AppImage`; no Flatpak,
 //!   para `flatpak run`.
 //! - Windows: valor `open-turzx` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+//! - macOS: LaunchAgent em `~/Library/LaunchAgents/dev.rafi.openturzx.plist`.
 //!
 //! O app sempre sobe com `--minimizado` quando iniciado assim.
 
@@ -103,7 +104,48 @@ mod sistema {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+mod sistema {
+    use std::path::PathBuf;
+
+    fn arquivo() -> Option<PathBuf> {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/LaunchAgents/dev.rafi.openturzx.plist"))
+    }
+
+    pub fn ativo() -> bool {
+        arquivo().is_some_and(|a| a.exists())
+    }
+
+    pub fn definir(ligar: bool, _comando: &str) -> std::io::Result<()> {
+        let Some(a) = arquivo() else { return Err(std::io::Error::other("pasta pessoal não encontrada")) };
+        if !ligar {
+            return match std::fs::remove_file(&a) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                r => r,
+            };
+        }
+        // LaunchAgent: o launchd abre o app no login (sem aspas: cada argumento é um <string>).
+        let exe = std::env::current_exe()?;
+        let xml = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        std::fs::create_dir_all(a.parent().unwrap())?;
+        std::fs::write(
+            &a,
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+                 <plist version=\"1.0\"><dict>\n\
+                 <key>Label</key><string>dev.rafi.openturzx</string>\n\
+                 <key>ProgramArguments</key><array><string>{}</string><string>{}</string></array>\n\
+                 <key>RunAtLoad</key><true/>\n\
+                 </dict></plist>\n",
+                xml(&exe.to_string_lossy()),
+                super::ARG_MINIMIZADO
+            ),
+        )
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 mod sistema {
     pub fn ativo() -> bool {
         false

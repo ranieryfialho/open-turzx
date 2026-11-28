@@ -21,6 +21,7 @@ Aplicativo open-source para displays USB de monitoramento TURZX / Turing Smart S
 | Qualquer distro | AppImage (`chmod +x` e abrir) ou `.tar.gz` com `./instalar.sh` |
 | Flatpak | `flatpak install --user open-turzx.flatpak` |
 | Windows 10/11 | `open-turzx-*-windows-x64-setup.exe` ou o `.zip` portátil |
+| macOS 11+ (Intel e Apple Silicon) | `open-turzx-*-macos-universal.dmg` → arraste para Aplicativos |
 
 O `.deb` e o `.rpm` instalam a regra udev `60-open-turzx.rules`, que libera a porta do display
 para o usuário logado e impede o ModemManager de sondá-la. No AppImage, Flatpak e `.tar.gz`
@@ -33,6 +34,12 @@ sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=tt
 
 Se faltar permissão, a página Dispositivo do app avisa.
 
+**macOS**: o app não é assinado por uma conta de desenvolvedor Apple. Na primeira vez, clique
+com o botão direito em open-turzx → Abrir (ou rode
+`xattr -dr com.apple.quarantine /Applications/open-turzx.app`). O display funciona sem driver.
+Por enquanto o macOS mostra uso de CPU, memória, disco e rede; temperatura da CPU, GPU,
+periféricos e FPS ainda não.
+
 ### Gerar os pacotes
 
 - **Linux**: `packaging/build-linux.sh` gera `.deb`, `.rpm`, AppImage e `.tar.gz` em `dist/`.
@@ -42,9 +49,9 @@ Se faltar permissão, a página Dispositivo do app avisa.
 - **Windows**: `cargo build --release -p open-turzx-gui` e depois
   `iscc packaging\windows\open-turzx.iss` (Inno Setup 6).
 - **CI no GitHub** (`.github/workflows/`):
-  - `ci.yml`: clippy e testes (Linux e Windows) a cada push na `main` e em pull requests.
+  - `ci.yml`: clippy e testes (Linux, Windows e macOS) a cada push na `main` e em pull requests.
   - `build.yml`: gera `.deb`, `.rpm`, AppImage, `.tar.gz`, Flatpak, instalador e `.zip` do
-    Windows. Numa tag `v*` cada job anexa os próprios arquivos na Release da tag; pelo
+    Windows e `.dmg` universal do macOS (`packaging/build-macos.sh`). Numa tag `v*` cada job anexa os próprios arquivos na Release da tag; pelo
     "Run workflow" (sem tag) eles ficam como artefatos da execução por 7 dias.
   - Nova versão: suba `version` no `Cargo.toml` e a `<release>` do metainfo, depois
     `git tag v0.2.0 && git push --tags`.
