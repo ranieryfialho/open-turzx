@@ -115,11 +115,27 @@ fn post_json(agente: &ureq::Agent, url: &str, access_token: &str, corpo: serde_j
         .set("user-agent", "antigravity/windows/amd64")
         .send_json(corpo)
         .map_err(|e| match e {
-            ureq::Error::Status(codigo, _) => format!("Falha ao consultar uso do Antigravity (status {codigo})"),
+            ureq::Error::Status(codigo, resposta) => erro_da_api(url, codigo, resposta.into_json().unwrap_or_default()),
             outro => format!("Sem conexão com o Google: {outro}"),
         })?
         .into_json()
         .map_err(|e| e.to_string())
+}
+
+/// Só o código não diz o motivo de um 403; o Google explica em `error.message`.
+fn erro_da_api(url: &str, codigo: u16, corpo: serde_json::Value) -> String {
+    let metodo = url.rsplit(':').next().unwrap_or_default();
+    let mut texto = format!("Falha ao consultar uso do Antigravity (status {codigo} em {metodo})");
+    if let Some(motivo) = corpo["error"]["message"].as_str() {
+        texto.push_str(": ");
+        // A mensagem original é longa demais para o cartão e manda ativar uma API privada.
+        if motivo.contains("Cloud Code Private API has not been used") {
+            texto.push_str("o projeto do seu cliente OAuth não tem acesso à API de cota (cloudcode-pa).");
+        } else {
+            texto.extend(motivo.chars().take(160));
+        }
+    }
+    texto
 }
 
 pub(crate) fn projeto(assist: &serde_json::Value) -> String {
@@ -294,6 +310,16 @@ mod tests {
         assert!((j.utilizacao.unwrap() - 0.75).abs() < 1e-9);
         assert_eq!(j.reseta_em, Some(chrono::DateTime::parse_from_rfc3339("2026-11-28T18:30:00Z").unwrap().timestamp_millis()));
         assert_eq!(pior_modelo(&json!({})).utilizacao, None);
+    }
+
+    #[test]
+    fn erro_da_api_mostra_o_motivo_do_google() {
+        let url = "https://exemplo.test/v1internal:fetchAvailableModels";
+        let erro = erro_da_api(url, 403, json!({ "error": { "message": "sem permissão" } }));
+        assert_eq!(erro, "Falha ao consultar uso do Antigravity (status 403 em fetchAvailableModels): sem permissão");
+        assert!(erro_da_api(url, 500, json!(null)).ends_with("(status 500 em fetchAvailableModels)"));
+        let privada = json!({ "error": { "message": "Cloud Code Private API has not been used in project 1 before or it is disabled." } });
+        assert!(erro_da_api(url, 403, privada).ends_with("não tem acesso à API de cota (cloudcode-pa)."));
     }
 
     #[test]

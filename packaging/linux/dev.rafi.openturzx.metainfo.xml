@@ -54,6 +54,11 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.5" date="2026-11-29">
+      <description>
+        <p>The AI usage page now fits more accounts, adapting its layout, and Google Antigravity errors show the reason.</p>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-11-28">
       <description>
         <p>Warns on the display and in the app when a Steam game runs without MangoHud, with a button to copy the launch command.</p>

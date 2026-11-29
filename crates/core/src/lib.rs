@@ -148,6 +148,10 @@ struct Fluxo {
 impl Fluxo {
     fn novo(w: u32, h: u32, landscape: bool) -> Self {
         let (colunas, margem, espaco) = if landscape { (2, 20.0, 20.0) } else { (1, 22.0, 0.0) };
+        Self::com_colunas(w, h, colunas, margem, espaco)
+    }
+
+    fn com_colunas(w: u32, h: u32, colunas: usize, margem: f32, espaco: f32) -> Self {
         let largura = (w as f32 - 2.0 * margem - espaco * (colunas as f32 - 1.0)) / colunas as f32;
         Fluxo { x0: margem, largura, espaco, ys: vec![58.0; colunas], y_max: h as f32 - 18.0 }
     }
@@ -195,61 +199,174 @@ fn rotulo_janela(rotulo: &str) -> &str {
     rotulo.strip_prefix("Janela de ").unwrap_or(rotulo)
 }
 
-/// Página "Minhas IAs": um cartão por conta, com um medidor circular por janela de limite.
+/// Como os cartões de "Minhas IAs" são desenhados, do mais folgado ao mais denso.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EstiloIa {
+    /// Medidores grandes: uma coluna em retrato, duas em paisagem.
+    Aneis,
+    /// Paisagem com três contas: uma coluna estreita para cada.
+    Colunas,
+    /// Barras compactas, para quando há contas demais para os medidores.
+    Barras,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Area {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+/// Altura do cabeçalho e de cada janela nos estilos com medidor circular.
+const IA_CABECALHO: f32 = 46.0;
+const IA_LINHA: f32 = 70.0;
+const IA_LINHA_COLUNA: f32 = 84.0;
+/// Idem no estilo de barras.
+const IA_CABECALHO_BARRAS: f32 = 34.0;
+const IA_LINHA_BARRAS: f32 = 35.0;
+
+/// Escolhe o estilo mais folgado em que todas as contas cabem. Devolve a área
+/// das contas que couberam, na ordem recebida.
+fn distribuir_ias(contas: &[ContaIa], w: u32, h: u32, landscape: bool) -> (EstiloIa, Vec<Area>) {
+    let empilhar = |mut fluxo: Fluxo, altura: &dyn Fn(&ContaIa) -> f32, folga: f32| -> Vec<Area> {
+        contas
+            .iter()
+            .map_while(|conta| {
+                let alt = altura(conta);
+                let (x, y) = fluxo.reservar(alt + folga)?;
+                Some(Area { x, y, w: fluxo.largura, h: alt })
+            })
+            .collect()
+    };
+
+    let aneis = empilhar(Fluxo::novo(w, h, landscape), &|c| IA_CABECALHO + c.janelas.len() as f32 * IA_LINHA + 6.0, 12.0);
+    if aneis.len() == contas.len() {
+        return (EstiloIa::Aneis, aneis);
+    }
+
+    let janelas = contas.iter().map(|c| c.janelas.len()).max().unwrap_or(0);
+    if landscape && contas.len() == 3 && janelas <= 2 {
+        let altura = IA_CABECALHO + janelas as f32 * IA_LINHA_COLUNA + 8.0;
+        let colunas = empilhar(Fluxo::com_colunas(w, h, 3, 14.0, 8.0), &|_| altura, 0.0);
+        return (EstiloIa::Colunas, colunas);
+    }
+
+    let barras = |colunas: usize| {
+        let (margem, espaco) = if colunas == 1 { (22.0, 0.0) } else { (14.0, 8.0) };
+        empilhar(
+            Fluxo::com_colunas(w, h, colunas, margem, espaco),
+            &|c| IA_CABECALHO_BARRAS + c.janelas.len() as f32 * IA_LINHA_BARRAS + 4.0,
+            8.0,
+        )
+    };
+    let (folgado, denso) = if landscape { (2, 3) } else { (1, 2) };
+    let mut areas = barras(folgado);
+    if areas.len() < contas.len() {
+        areas = barras(denso);
+    }
+    (EstiloIa::Barras, areas)
+}
+
+/// Página "Minhas IAs": um cartão por conta, com o uso de cada janela de limite.
+/// O desenho se adapta à quantidade de contas (ver [`distribuir_ias`]).
 pub fn render_ias(contas: &[ContaIa], palette: &Palette, landscape: bool) -> Frame {
     let mut frame = fundo_com_titulo(palette, landscape, "Minhas IAs");
-    let f = fontes();
-    let mut fluxo = Fluxo::novo(frame.width, frame.height, landscape);
+    let (estilo, areas) = distribuir_ias(contas, frame.width, frame.height, landscape);
     let (fundo, alfa) = cor_cartao(palette);
-    let mut omitidas = 0;
-    const CABECALHO: f32 = 46.0;
-    const LINHA: f32 = 70.0;
-    for conta in contas {
-        let altura = CABECALHO + conta.janelas.len() as f32 * LINHA + 6.0;
-        let Some((x, y)) = fluxo.reservar(altura + 12.0) else {
-            omitidas += 1;
-            continue;
-        };
-        let w = fluxo.largura;
-        frame.rect_arredondado(x, y, w, altura, 14.0, fundo, alfa);
+    for (conta, &area) in contas.iter().zip(&areas) {
+        frame.rect_arredondado(area.x, area.y, area.w, area.h, 14.0, fundo, alfa);
+        match estilo {
+            EstiloIa::Aneis | EstiloIa::Colunas => frame.conta_aneis(conta, palette, area, estilo),
+            EstiloIa::Barras => frame.conta_barras(conta, palette, area),
+        }
+    }
+    frame.rodape_omitidos(contas.len() - areas.len(), palette);
+    frame
+}
 
+impl Frame {
+    /// Selo do provedor: um disco na cor da marca com a sigla.
+    fn selo_ia(&mut self, conta: &ContaIa, cx: f32, cy: f32, raio: f32) {
+        let px = raio + 1.0;
+        self.capsule(cx, cy, cx, cy, raio, conta.marca, 1.0);
+        self.texto(&conta.sigla, &fontes().negrito, px, cx, cy + px * 0.35, Rgb(255, 255, 255), Alinhamento::Centro);
+    }
+
+    /// Cartão com um medidor circular por janela e os textos ao lado.
+    fn conta_aneis(&mut self, conta: &ContaIa, palette: &Palette, a: Area, estilo: EstiloIa) {
+        let f = fontes();
+        let estreito = estilo == EstiloIa::Colunas;
         // Cabeçalho: selo do provedor, nome da conta e provedor.
-        let (cx, cy) = (x + 26.0, y + 24.0);
-        frame.capsule(cx, cy, cx, cy, 12.0, conta.marca, 1.0);
-        frame.texto(&conta.sigla, &f.negrito, 13.0, cx, cy + 4.5, Rgb(255, 255, 255), Alinhamento::Centro);
-        let texto_x = x + 46.0;
-        let nome = encurtar(&conta.nome, &f.negrito, 15.0, w - 58.0);
-        frame.texto(&nome, &f.negrito, 15.0, texto_x, y + 21.0, palette.text, Alinhamento::Esquerda);
-        let provedor = encurtar(&conta.provedor, &f.medio, 11.0, w - 58.0);
-        frame.texto(&provedor, &f.medio, 11.0, texto_x, y + 36.0, palette.text_dim, Alinhamento::Esquerda);
+        let (selo_x, texto_x) = if estreito { (19.0, 36.0) } else { (26.0, 46.0) };
+        let raio_selo = if estreito { 11.0 } else { 12.0 };
+        self.selo_ia(conta, a.x + selo_x, a.y + 24.0, raio_selo);
+        let largura = a.w - texto_x - if estreito { 4.0 } else { 12.0 };
+        let nome = encurtar(&conta.nome, &f.negrito, 15.0, largura);
+        self.texto(&nome, &f.negrito, 15.0, a.x + texto_x, a.y + 21.0, palette.text, Alinhamento::Esquerda);
+        let provedor = encurtar(&conta.provedor, &f.medio, 11.0, largura);
+        self.texto(&provedor, &f.medio, 11.0, a.x + texto_x, a.y + 36.0, palette.text_dim, Alinhamento::Esquerda);
 
+        let (linha, recuo, r, espessura, vao) =
+            if estreito { (IA_LINHA_COLUNA, 7.0, 23.0, 5.0, 7.0) } else { (IA_LINHA, 14.0, 29.0, 6.0, 14.0) };
+        let (px_rotulo, px_reset) = if estreito { (12.5, 10.5) } else { (14.0, 11.0) };
         for (j, janela) in conta.janelas.iter().enumerate() {
-            let topo = y + CABECALHO + j as f32 * LINHA;
-            let (gx, gy, r) = (x + 14.0 + 29.0, topo + 33.0, 29.0);
+            let topo = a.y + IA_CABECALHO + j as f32 * linha;
+            let (gx, gy) = (a.x + recuo + r, topo + linha / 2.0 - if estreito { 0.0 } else { 2.0 });
             let cor = janela.fracao.map_or(palette.text_dim, |u| cor_uso(u, palette.accents[0]));
-            frame.ring(gx, gy, r, 6.0, 1.0, palette.track);
+            self.ring(gx, gy, r, espessura, 1.0, palette.track);
             if let Some(u) = janela.fracao {
-                frame.ring(gx, gy, r, 6.0, u, cor);
+                self.ring(gx, gy, r, espessura, u, cor);
             }
             let pct = janela.fracao.map_or("—".to_string(), |u| format!("{:.0}%", u * 100.0));
-            let px = caber(&pct, &f.negrito, 15.0, (r - 6.0) * 2.0 * 0.86);
-            frame.texto(&pct, &f.negrito, px, gx, gy + px * 0.35, palette.text, Alinhamento::Centro);
+            let px = caber(&pct, &f.negrito, 15.0, (r - espessura) * 2.0 * 0.86);
+            self.texto(&pct, &f.negrito, px, gx, gy + px * 0.35, palette.text, Alinhamento::Centro);
 
-            let tx = gx + r + 14.0;
-            let largura = x + w - 12.0 - tx;
-            let (linha1, linha2) = match janela.reseta.split_once(" · ") {
-                Some((a, b)) => (a.to_string(), b.to_string()),
-                None => (janela.reseta.clone(), String::new()),
-            };
-            frame.texto(&encurtar(rotulo_janela(&janela.rotulo), &f.negrito, 14.0, largura), &f.negrito, 14.0, tx, gy - 6.0, palette.text, Alinhamento::Esquerda);
-            frame.texto(&encurtar(&linha1, &f.medio, 11.0, largura), &f.medio, 11.0, tx, gy + 10.0, cor, Alinhamento::Esquerda);
+            let tx = gx + r + vao;
+            let largura = a.x + a.w - if estreito { 3.0 } else { 12.0 } - tx;
+            // Na coluna estreita, "reseta" sai para o tempo caber inteiro.
+            let reseta = if estreito { reset_curto(&janela.reseta) } else { &janela.reseta };
+            let (linha1, linha2) = reseta.split_once(" · ").unwrap_or((reseta, ""));
+            let rotulo = encurtar(rotulo_janela(&janela.rotulo), &f.negrito, px_rotulo, largura);
+            self.texto(&rotulo, &f.negrito, px_rotulo, tx, gy - 6.0, palette.text, Alinhamento::Esquerda);
+            self.texto(&encurtar(linha1, &f.medio, px_reset, largura), &f.medio, px_reset, tx, gy + 10.0, cor, Alinhamento::Esquerda);
             if !linha2.is_empty() {
-                frame.texto(&encurtar(&linha2, &f.medio, 11.0, largura), &f.medio, 11.0, tx, gy + 24.0, palette.text_dim, Alinhamento::Esquerda);
+                let linha2 = encurtar(linha2, &f.medio, px_reset, largura);
+                self.texto(&linha2, &f.medio, px_reset, tx, gy + 24.0, palette.text_dim, Alinhamento::Esquerda);
             }
         }
     }
-    frame.rodape_omitidos(omitidas, palette);
-    frame
+
+    /// Cartão compacto: uma barra por janela, com o percentual e o reset.
+    fn conta_barras(&mut self, conta: &ContaIa, palette: &Palette, a: Area) {
+        let f = fontes();
+        // Sem a linha do provedor: o selo já o identifica pela cor e pela sigla.
+        self.selo_ia(conta, a.x + 18.0, a.y + 18.0, 9.0);
+        let nome = encurtar(&conta.nome, &f.negrito, 13.0, a.w - 42.0);
+        self.texto(&nome, &f.negrito, 13.0, a.x + 33.0, a.y + 22.5, palette.text, Alinhamento::Esquerda);
+
+        let (x, largura) = (a.x + 10.0, a.w - 20.0);
+        for (j, janela) in conta.janelas.iter().enumerate() {
+            let topo = a.y + IA_CABECALHO_BARRAS + j as f32 * IA_LINHA_BARRAS;
+            let cor = janela.fracao.map_or(palette.text_dim, |u| cor_uso(u, palette.accents[0]));
+            let pct = janela.fracao.map_or("—".to_string(), |u| format!("{:.0}%", u * 100.0));
+            let sobra = largura - largura_texto(&pct, &f.negrito, 12.0) - 6.0;
+            let rotulo = encurtar(rotulo_janela(&janela.rotulo), &f.medio, 11.0, sobra);
+            self.texto(&rotulo, &f.medio, 11.0, x, topo + 9.0, palette.text, Alinhamento::Esquerda);
+            self.texto(&pct, &f.negrito, 12.0, x + largura, topo + 9.0, cor, Alinhamento::Direita);
+            self.rect_arredondado(x, topo + 13.0, largura, 5.0, 2.5, palette.track, 1.0);
+            if let Some(u) = janela.fracao.filter(|u| *u > 0.0) {
+                self.rect_arredondado(x, topo + 13.0, (largura * u.min(1.0)).max(5.0), 5.0, 2.5, cor, 1.0);
+            }
+            let reseta = encurtar(reset_curto(&janela.reseta), &f.medio, 10.0, largura);
+            self.texto(&reseta, &f.medio, 10.0, x, topo + 28.0, palette.text_dim, Alinhamento::Esquerda);
+        }
+    }
+}
+
+/// "reseta em 2h13 · 14:30" → "em 2h13 · 14:30".
+fn reset_curto(texto: &str) -> &str {
+    texto.strip_prefix("reseta ").unwrap_or(texto)
 }
 
 /// Página "Periféricos": uma grade de baterias, preenchidas pelo nível.
@@ -888,6 +1005,35 @@ mod tests {
         }
         let p = Periferico { nome: "Um nome de periférico muito comprido demais".into(), detalhe: "Mouse".into(), percentual: Some(12), carregando: true };
         render_pagina(&Pagina::Perifericos(&[p]), &palette(), false, Indicador::default());
+    }
+
+    #[test]
+    fn contas_de_ia_se_adaptam_para_caber() {
+        let janela = JanelaIa { rotulo: "Janela de 7 dias".into(), fracao: Some(0.4), reseta: "reseta em 4d 15h · 04/12 08:00".into() };
+        let conta = |janelas: usize| ContaIa { nome: "Pessoal".into(), janelas: vec![janela.clone(); janelas], ..Default::default() };
+        // O caso comum: duas contas com duas janelas e uma com uma só.
+        let tres = [conta(2), conta(2), conta(1)];
+        for (landscape, esperado) in [(true, EstiloIa::Colunas), (false, EstiloIa::Barras)] {
+            let (w, h) = if landscape { (HEIGHT, WIDTH) } else { (WIDTH, HEIGHT) };
+            assert_eq!(distribuir_ias(&tres[..1], w, h, landscape).0, EstiloIa::Aneis, "uma conta usa os medidores grandes");
+            assert_eq!(distribuir_ias(&tres, w, h, landscape).0, esperado);
+            // Até seis contas de duas janelas, todas aparecem sem sair da tela nem se sobrepor.
+            for n in 1..=6 {
+                let contas = vec![conta(2); n];
+                let (_, areas) = distribuir_ias(&contas, w, h, landscape);
+                assert_eq!(areas.len(), n, "{n} contas, paisagem={landscape}");
+                for (i, a) in areas.iter().enumerate() {
+                    assert!(a.x >= 0.0 && a.x + a.w <= w as f32 && a.y + a.h <= h as f32 - 18.0, "{a:?}");
+                    for b in &areas[i + 1..] {
+                        assert!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, "{a:?} {b:?}");
+                    }
+                }
+                render_ias(&contas, &palette(), landscape);
+            }
+            let demais = vec![conta(2); 9];
+            assert!(distribuir_ias(&demais, w, h, landscape).1.len() < 9);
+            render_ias(&demais, &palette(), landscape);
+        }
     }
 
     #[test]

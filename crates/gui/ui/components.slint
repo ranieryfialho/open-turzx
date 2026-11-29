@@ -358,12 +358,15 @@ export component IaJanelaBarra inherits VerticalLayout {
         text: root.janela.reseta;
         font-size: 11px;
         color: Theme.text-dim;
+        wrap: word-wrap;
     }
 }
 
 export component IaContaCard inherits Rectangle {
     in property <IaConta> conta;
     in property <bool> removivel: false;
+    // Três ou mais lado a lado no painel: menos margem e sem o horário da consulta.
+    in property <bool> estreito: false;
     callback remover();
 
     background: Theme.surface-2;
@@ -372,11 +375,11 @@ export component IaContaCard inherits Rectangle {
     border-color: Theme.border;
 
     VerticalLayout {
-        padding: 14px;
+        padding: root.estreito ? 10px : 14px;
         spacing: 12px;
 
         HorizontalLayout {
-            spacing: 10px;
+            spacing: root.estreito ? 8px : 10px;
             VerticalLayout {
                 alignment: center;
                 IaBadge { provedor: root.conta.provedor-id; }
@@ -392,9 +395,10 @@ export component IaContaCard inherits Rectangle {
                     overflow: elide;
                 }
                 Text {
-                    text: root.conta.carregando ? root.conta.provedor + " · atualizando…"
+                    text: root.estreito ? root.conta.provedor
+                        : root.conta.carregando ? root.conta.provedor + " · atualizando…"
                         : (root.conta.checado != "" ? root.conta.provedor + " · " + root.conta.checado : root.conta.provedor);
-                    font-size: 11px;
+                    font-size: root.estreito ? 10px : 11px;
                     color: Theme.text-dim;
                     overflow: elide;
                 }

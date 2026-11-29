@@ -1,5 +1,5 @@
 //! Salva um quadro de exemplo como PNG, em tamanho real (para revisar o layout).
-//! `cargo run -p open-turzx-core --example quadro_png -- saida.png [--paisagem] [--ias | --perifericos | --sem-fps]`
+//! `cargo run -p open-turzx-core --example quadro_png -- saida.png [--paisagem] [--ias [--contas=N] | --perifericos | --sem-fps]`
 
 use open_turzx_core::{render_pagina, ContaIa, Indicador, JanelaIa, Pagina, Palette, Periferico, Readings, Rgb, SemFps, Textos};
 
@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
     };
     let janela = |rotulo: &str, u: f32, reseta: &str| JanelaIa { rotulo: rotulo.into(), fracao: Some(u), reseta: reseta.into() };
-    let contas = vec![
+    let contas = [
         ContaIa {
             nome: "Pessoal".into(),
             provedor: "Claude Code".into(),
@@ -71,6 +71,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             janelas: vec![janela("Janela de 5 horas", 0.93, "reseta em 46 min · 11:34")],
         },
     ];
+    // --contas=N: repete as contas de exemplo, para revisar como o layout se adapta.
+    let quantas = args.iter().find_map(|a| a.strip_prefix("--contas=")).and_then(|n| n.parse().ok()).unwrap_or(contas.len());
+    let contas: Vec<ContaIa> = contas.iter().cycle().take(quantas).cloned().collect();
     let p = |nome: &str, detalhe: &str, percentual| Periferico {
         nome: nome.into(),
         detalhe: detalhe.into(),

@@ -99,7 +99,7 @@ export component AppWindow inherits Window {
 
     // ── Configurações ──
     in property <[InfoLinha]> meu-computador;
-    in property <string> versao: "0.1.4";
+    in property <string> versao: "0.1.5";
     in-out property <bool> iniciar-com-sistema;
     // ── FPS (MangoHud) ──
     in-out property <bool> fps-ativo;
@@ -466,9 +466,15 @@ export component AppWindow inherits Window {
                                 spacing: 12px;
                                 vertical-stretch: 1;
                                 for conta in root.ia-contas: VerticalLayout {
+                                    // Mesma largura para todos, qualquer que seja o texto de cada um.
+                                    min-width: 0px;
+                                    preferred-width: 0px;
                                     horizontal-stretch: 1;
                                     alignment: start;
-                                    IaContaCard { conta: conta; }
+                                    IaContaCard {
+                                        conta: conta;
+                                        estreito: root.ia-contas.length > 2;
+                                    }
                                 }
                             }
                         }
