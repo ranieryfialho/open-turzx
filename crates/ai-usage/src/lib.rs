@@ -34,9 +34,11 @@ pub struct ProvedorInfo {
     pub exemplo_token: &'static str,
     pub ajuda: &'static str,
     pub passos: &'static [&'static str],
-    /// Provedor com login pelo navegador (OAuth) direto no app.
-    pub login_navegador: bool,
+    /// `false`: não pede token, lê os dados deste computador.
+    pub usa_token: bool,
 }
+
+pub use antigravity::{conta as conta_local, ID_CONTA as ID_CONTA_LOCAL};
 
 pub const PROVEDORES: [&ProvedorInfo; 2] = [&claude::INFO, &antigravity::INFO];
 
@@ -69,7 +71,7 @@ pub fn validar_token(provedor: &str, token: &str) -> Result<(), String> {
     }
     let (info, valido) = match provedor {
         claude::ID => (&claude::INFO, claude::token_valido(token)),
-        antigravity::ID => (&antigravity::INFO, antigravity::token_valido(token)),
+        antigravity::ID => return Err("O Google Antigravity não usa token.".into()),
         outro => return Err(format!("IA desconhecida: {outro}")),
     };
     if !valido {
@@ -169,12 +171,39 @@ impl Armazem {
 
     pub fn remover_conta(&self, id: &str) -> Result<(), String> {
         let mut contas = self.contas()?;
+        // Contas do antigo login Google deixam para trás o cliente OAuth no cofre.
+        if contas.iter().any(|c| c.id == id && c.provedor == antigravity::ID && c.id != ID_CONTA_LOCAL) {
+            cofre::remover(self, "antigravity-cliente-oauth")?;
+        }
         contas.retain(|c| c.id != id);
         self.gravar_contas(&contas)?;
         cofre::remover(self, id)
     }
 
+    /// Passa a acompanhar o Antigravity deste computador, sem login. É opcional
+    /// e sai da lista como qualquer outra conta. Sem nome, fica "Este
+    /// computador"; adicionar de novo com outro nome a renomeia.
+    pub fn adicionar_conta_local(&self, rotulo: &str) -> Result<Conta, String> {
+        let mut local = antigravity::conta().ok_or("Não encontrei o Antigravity neste computador (~/.gemini).")?;
+        if !rotulo.trim().is_empty() {
+            local.rotulo = rotulo.trim().into();
+        }
+        let mut contas = self.contas()?;
+        match contas.iter_mut().find(|c| c.id == local.id) {
+            Some(existente) => existente.rotulo.clone_from(&local.rotulo),
+            None => contas.push(local.clone()),
+        }
+        self.gravar_contas(&contas)?;
+        Ok(local)
+    }
+
     pub fn uso(&self, conta: &Conta) -> Result<Vec<JanelaUso>, String> {
+        if conta.id == ID_CONTA_LOCAL {
+            return antigravity::uso(&agente());
+        }
+        if conta.provedor == antigravity::ID {
+            return Err("O login Google foi removido do app. Remova esta conta e use \"Usar este computador\".".into());
+        }
         let token = cofre::ler(self, &conta.id)?;
         self.buscar_uso(&conta.provedor, &token)
     }
@@ -190,33 +219,10 @@ impl Armazem {
         let agente = agente();
         match provedor {
             claude::ID => claude::uso(&agente, token),
-            antigravity::ID => antigravity::uso(&agente, &antigravity::cliente_oauth(self)?, token),
             outro => Err(format!("IA desconhecida: {outro}")),
         }
     }
 
-    /// Abre o navegador para o login Google e salva a conta. Bloqueia até 5 min.
-    pub fn login_antigravity(&self, rotulo: &str, plano_usd_mensal: Option<f64>) -> Result<Conta, String> {
-        let rotulo = rotulo.trim();
-        if rotulo.is_empty() {
-            return Err("Dê um nome para a conta (ex.: Pessoal, Trabalho).".into());
-        }
-        let refresh_token = antigravity::login_pelo_navegador(self)?;
-        self.salvar_conta(antigravity::ID, rotulo, &refresh_token, plano_usd_mensal)
-    }
-
-    /// Client ID configurado para o Antigravity (não é segredo; o secret nunca sai daqui).
-    pub fn cliente_antigravity(&self) -> Option<String> {
-        antigravity::cliente_oauth(self).ok().map(|c| c.client_id)
-    }
-
-    pub fn salvar_cliente_antigravity(&self, client_id: &str, client_secret: &str) -> Result<(), String> {
-        antigravity::salvar_cliente_oauth(self, client_id, client_secret)
-    }
-
-    pub fn remover_cliente_antigravity(&self) -> Result<(), String> {
-        antigravity::remover_cliente_oauth(self)
-    }
 }
 
 /// Pior caso entre janelas: limites não somam, importa o mais perto de estourar.
@@ -242,8 +248,7 @@ mod tests {
         assert!(validar_token("claude", "sk-ant-oat01-abc_DEF-123").is_ok());
         assert!(validar_token("claude", "sk-ant-oat01 abc").is_err());
         assert!(validar_token("claude", "1//abc").is_err());
-        assert!(validar_token("antigravity", "1//09abc.def-_").is_ok());
-        assert!(validar_token("antigravity", "sk-ant-x").is_err());
+        assert!(validar_token("antigravity", "1//09abc.def-_").is_err());
         assert!(validar_token("outra", "x").is_err());
         assert!(validar_token("claude", "").is_err());
     }

@@ -21,7 +21,7 @@ pub const INFO: ProvedorInfo = ProvedorInfo {
         "Copie o token gerado (começa com sk-ant-oat01-...)",
         "Cole no campo do token e clique em Salvar",
     ],
-    login_navegador: false,
+    usa_token: true,
 };
 
 pub fn token_valido(token: &str) -> bool {

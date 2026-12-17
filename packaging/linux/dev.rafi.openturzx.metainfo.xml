@@ -54,6 +54,11 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.6" date="2026-12-16">
+      <description>
+        <p>Google Antigravity no longer needs a sign-in: it reads the quota from the Antigravity installed on this computer, with 5-hour and weekly windows, even while it is closed.</p>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-11-29">
       <description>
         <p>The AI usage page now fits more accounts, adapting its layout, and Google Antigravity errors show the reason.</p>

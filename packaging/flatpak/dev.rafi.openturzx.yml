@@ -24,8 +24,10 @@ finish-args:
   - --device=dri
   # Porta serial do display (/dev/ttyACM*); o Flatpak não tem permissão só para tty.
   - --device=all
-  # Uso das IAs (APIs da Anthropic e do Google).
+  # Uso das IAs: API da Anthropic e servidor local do Antigravity.
   - --share=network
+  # Porta do servidor local do Antigravity (só leitura).
+  - --filesystem=~/.gemini:ro
   # Bateria dos periféricos.
   - --system-talk-name=org.freedesktop.UPower
   # Tokens das IAs no cofre do sistema.

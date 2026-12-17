@@ -185,9 +185,10 @@ fechar a janela apenas a minimiza.
   de 1 token e lê os headers `anthropic-ratelimit-unified-{5h,7d}-*` (uso e horário de reset).
   Cada consulta conta um pouco no seu limite; o intervalo automático é de 5 minutos. Se o
   modelo da consulta for aposentado, troque com `OPEN_TURZX_CLAUDE_MODELO=<id>`.
-- **Google Antigravity**: crie um cliente OAuth "App para computador" no Google Cloud, cole
-  Client ID e Secret e clique em "Entrar com Google". A cota é por modelo; o app mostra o
-  modelo mais perto do limite.
+- **Google Antigravity**: sem login e sem token. Clique em "Usar este computador". O app mostra
+  as cotas de 5 horas e de 7 dias (Gemini e Claude/GPT), lidas do servidor local do Antigravity.
+  Com tudo fechado, pergunta ao `agy` (`agy -p /usage`, que não chama o modelo); sem o `agy`
+  instalado, é preciso deixar o Antigravity aberto. Uma cota sem uso fica oculta até ser usada.
 - Tokens ficam no cofre do sistema (Secret Service/KWallet no Linux, Gerenciador de
   Credenciais no Windows). Sem cofre, vão para um arquivo local com permissão 0600.
 - Nenhum dos dois dados vem de API documentada: podem mudar sem aviso. Quando isso

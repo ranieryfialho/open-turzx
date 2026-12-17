@@ -1,297 +1,247 @@
-use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::time::{Duration, Instant};
+//! Cota do Antigravity, sem login.
+//!
+//! - Com ele aberto, o servidor local (porta e token em
+//!   `~/.gemini/<app>/daemon/hub_*.json`) responde `RetrieveUserQuotaSummary`.
+//! - Com tudo fechado, quem responde é `agy -p /usage` (não chama o modelo).
+//!
+//! São formatos internos do Antigravity (mapeados com base no projeto
+//! antigravity-usage-monitor) e podem mudar numa atualização.
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use rand::RngCore;
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use crate::{cofre, Armazem, JanelaUso, ProvedorInfo};
+use serde::Deserialize;
+
+use crate::{agora_ms, Conta, JanelaUso, ProvedorInfo};
 
 pub const ID: &str = "antigravity";
-
-/// O open-turzx não traz credenciais do Google embutidas: cada usuário cria o
-/// próprio cliente OAuth (tipo "App para computador") e cola o Client ID e o
-/// Client Secret em Minhas IAs. Eles ficam no cofre do sistema.
-const CHAVE_COFRE_CLIENTE: &str = "antigravity-cliente-oauth";
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ClienteOAuth {
-    pub client_id: String,
-    pub client_secret: String,
-}
-
-const SEM_CLIENTE: &str =
-    "Configure o Client ID e o Client Secret do Google em Minhas IAs → Google Antigravity antes de conectar.";
-
-pub fn cliente_oauth(armazem: &Armazem) -> Result<ClienteOAuth, String> {
-    let json = cofre::ler(armazem, CHAVE_COFRE_CLIENTE).map_err(|_| SEM_CLIENTE.to_string())?;
-    serde_json::from_str(&json).map_err(|_| SEM_CLIENTE.to_string())
-}
-
-pub fn salvar_cliente_oauth(armazem: &Armazem, client_id: &str, client_secret: &str) -> Result<(), String> {
-    let client_id = client_id.trim();
-    let client_secret = client_secret.trim();
-    let visivel = |t: &str| !t.is_empty() && t.bytes().all(|b| (0x21..=0x7e).contains(&b));
-    if !visivel(client_id) || !client_id.ends_with(".apps.googleusercontent.com") {
-        return Err("Client ID inválido: ele termina com \".apps.googleusercontent.com\".".into());
-    }
-    if !visivel(client_secret) {
-        return Err("Client Secret inválido: copie de novo do Google Cloud, sem espaços.".into());
-    }
-    let cliente = ClienteOAuth { client_id: client_id.into(), client_secret: client_secret.into() };
-    cofre::salvar(armazem, CHAVE_COFRE_CLIENTE, &serde_json::to_string(&cliente).map_err(|e| e.to_string())?)
-}
-
-pub fn remover_cliente_oauth(armazem: &Armazem) -> Result<(), String> {
-    cofre::remover(armazem, CHAVE_COFRE_CLIENTE)
-}
-
-const PORTA_CALLBACK: u16 = 51121;
-const URL_AUTORIZACAO: &str = "https://accounts.google.com/o/oauth2/v2/auth";
-const URL_TOKEN: &str = "https://oauth2.googleapis.com/token";
-const URL_LOAD_CODE_ASSIST: &str = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist";
-const URL_MODELOS: &str = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
-// Só escopos comuns: um cliente OAuth criado pelo usuário não pode pedir os
-// escopos internos que o app oficial usa.
-const ESCOPOS: [&str; 3] = [
-    "https://www.googleapis.com/auth/cloud-platform",
-    "https://www.googleapis.com/auth/userinfo.email",
-    "https://www.googleapis.com/auth/userinfo.profile",
-];
+/// Há um Antigravity por computador, então a conta tem id fixo.
+pub const ID_CONTA: &str = "antigravity-local";
 
 pub const INFO: ProvedorInfo = ProvedorInfo {
     id: ID,
     rotulo: "Google Antigravity",
-    rotulo_token: "Refresh Token",
-    exemplo_token: "1//09....",
-    ajuda: "Use \"Entrar com Google\": o app abre o navegador e guarda o acesso sozinho.",
+    rotulo_token: "",
+    exemplo_token: "",
+    ajuda: "Lê o Antigravity deste computador, sem login.",
     passos: &[
-        "No Google Cloud Console, crie um cliente OAuth do tipo \"App para computador\"",
-        "Cole o Client ID e o Client Secret aqui e salve",
-        "Clique em \"Entrar com Google\" e faça login com a conta das cotas do Antigravity",
-        "Autorize o acesso e volte para o app: a conta aparece na lista",
+        "Instale o Antigravity (ou o agy) e use-o com a sua conta normalmente",
+        "Não precisa deixar aberto: com o agy instalado, o app consulta sozinho",
+        "Se quiser, digite um nome para a conta",
+        "Clique em \"Usar este computador\"",
     ],
-    login_navegador: true,
+    usa_token: false,
 };
 
-pub fn token_valido(token: &str) -> bool {
-    // Refresh tokens do Google começam com "1//" e não têm formato fixo depois.
-    token
-        .strip_prefix("1//")
-        .is_some_and(|resto| !resto.is_empty() && resto.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)))
+const APPS: [&str; 4] = ["antigravity", "antigravity-cli", "antigravity-ide", "antigravity-idea"];
+const SERVICO: &str = "exa.language_server_pb.LanguageServerService";
+
+fn base_gemini() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("ANTIGRAVITY_GEMINI_DIR") {
+        return Some(dir.into());
+    }
+    Some(directories::BaseDirs::new()?.home_dir().join(".gemini"))
 }
+
+/// A conta sem login, disponível quando há um Antigravity neste computador.
+pub fn conta() -> Option<Conta> {
+    let base = base_gemini()?;
+    APPS.iter().any(|app| base.join(app).join("conversations").is_dir()).then(|| Conta {
+        id: ID_CONTA.into(),
+        provedor: ID.into(),
+        rotulo: "Este computador".into(),
+        plano_usd_mensal: None,
+    })
+}
+
+pub fn uso(agente: &ureq::Agent) -> Result<Vec<JanelaUso>, String> {
+    let base = base_gemini().ok_or("Não encontrei a pasta do usuário.")?;
+    let resumo = chamar(agente, &base, "RetrieveUserQuotaSummary", serde_json::json!({ "forceRefresh": true }))
+        .or_else(|servidor| cota_pela_cli().unwrap_or(Err(servidor)))?;
+    let janelas = montar_janelas(&resumo, agora_ms());
+    if janelas.is_empty() {
+        return Err("O Antigravity respondeu sem cotas (o formato pode ter mudado).".into());
+    }
+    Ok(janelas)
+}
+
+// ── Cota ──
 
 #[derive(Deserialize)]
-struct RespostaToken {
-    access_token: Option<String>,
-    refresh_token: Option<String>,
+#[serde(rename_all = "camelCase")]
+struct Daemon {
+    #[serde(default)]
+    http_port: u16,
+    csrf_token: String,
 }
 
-fn renovar_access_token(agente: &ureq::Agent, oauth: &ClienteOAuth, refresh_token: &str) -> Result<String, String> {
-    let resposta = agente
-        .post(URL_TOKEN)
-        .send_form(&[
-            ("client_id", oauth.client_id.as_str()),
-            ("client_secret", oauth.client_secret.as_str()),
-            ("refresh_token", refresh_token),
-            ("grant_type", "refresh_token"),
-        ])
-        .map_err(|e| match e {
-            ureq::Error::Status(codigo, _) => {
-                format!("Falha ao renovar o acesso do Antigravity (status {codigo}) — entre com o Google de novo")
-            }
-            outro => format!("Sem conexão com o Google: {outro}"),
-        })?;
-    let corpo: RespostaToken = resposta.into_json().map_err(|e| e.to_string())?;
-    corpo.access_token.ok_or_else(|| "Resposta do Google sem access_token".into())
-}
-
-fn post_json(agente: &ureq::Agent, url: &str, access_token: &str, corpo: serde_json::Value) -> Result<serde_json::Value, String> {
-    agente
-        .post(url)
-        .set("authorization", &format!("Bearer {access_token}"))
-        .set("user-agent", "antigravity/windows/amd64")
-        .send_json(corpo)
-        .map_err(|e| match e {
-            ureq::Error::Status(codigo, resposta) => erro_da_api(url, codigo, resposta.into_json().unwrap_or_default()),
-            outro => format!("Sem conexão com o Google: {outro}"),
-        })?
-        .into_json()
-        .map_err(|e| e.to_string())
-}
-
-/// Só o código não diz o motivo de um 403; o Google explica em `error.message`.
-fn erro_da_api(url: &str, codigo: u16, corpo: serde_json::Value) -> String {
-    let metodo = url.rsplit(':').next().unwrap_or_default();
-    let mut texto = format!("Falha ao consultar uso do Antigravity (status {codigo} em {metodo})");
-    if let Some(motivo) = corpo["error"]["message"].as_str() {
-        texto.push_str(": ");
-        // A mensagem original é longa demais para o cartão e manda ativar uma API privada.
-        if motivo.contains("Cloud Code Private API has not been used") {
-            texto.push_str("o projeto do seu cliente OAuth não tem acesso à API de cota (cloudcode-pa).");
-        } else {
-            texto.extend(motivo.chars().take(160));
-        }
-    }
-    texto
-}
-
-pub(crate) fn projeto(assist: &serde_json::Value) -> String {
-    match &assist["cloudaicompanionProject"] {
-        serde_json::Value::String(s) => s.clone(),
-        outro => outro["id"].as_str().unwrap_or_default().to_string(),
-    }
-}
-
-/// O Antigravity não tem janelas globais 5h/semanal como o Claude: a cota é
-/// por modelo (`remainingFraction`). O modelo mais perto do limite vira o
-/// "pior caso" da única janela que a API oferece. Sem janela semanal real,
-/// uma segunda entrada seria dado inventado.
-pub(crate) fn pior_modelo(modelos: &serde_json::Value) -> JanelaUso {
-    let mut pior = JanelaUso { rotulo: "Janela de 5 horas".into(), utilizacao: None, reseta_em: None };
-    if let Some(mapa) = modelos["models"].as_object() {
-        for modelo in mapa.values() {
-            let Some(restante) = modelo["quotaInfo"]["remainingFraction"].as_f64() else { continue };
-            let usado = 1.0 - restante;
-            if pior.utilizacao.is_none_or(|u| usado > u) {
-                pior.utilizacao = Some(usado);
-                pior.reseta_em = modelo["quotaInfo"]["resetTime"]
-                    .as_str()
-                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                    .map(|d| d.timestamp_millis());
-            }
-        }
-    }
-    pior
-}
-
-pub fn uso(agente: &ureq::Agent, oauth: &ClienteOAuth, refresh_token: &str) -> Result<Vec<JanelaUso>, String> {
-    let access_token = renovar_access_token(agente, oauth, refresh_token)?;
-    let assist = post_json(agente, URL_LOAD_CODE_ASSIST, &access_token, serde_json::json!({ "metadata": { "ideType": "ANTIGRAVITY" } }))?;
-    let modelos = post_json(agente, URL_MODELOS, &access_token, serde_json::json!({ "project": projeto(&assist) }))?;
-    let janela = pior_modelo(&modelos);
-    if janela.utilizacao.is_none() {
-        return Err("O Google respondeu sem cotas de modelos (o formato pode ter mudado).".into());
-    }
-    Ok(vec![janela])
-}
-
-fn aleatorio_base64(bytes: usize) -> String {
-    let mut buf = vec![0u8; bytes];
-    rand::thread_rng().fill_bytes(&mut buf);
-    URL_SAFE_NO_PAD.encode(buf)
-}
-
-/// Login OAuth com PKCE e redirect para um servidor local (loopback).
-pub fn login_pelo_navegador(armazem: &Armazem) -> Result<String, String> {
-    let oauth = cliente_oauth(armazem)?;
-    let redirect = format!("http://localhost:{PORTA_CALLBACK}/oauth-callback");
-    let verificador = aleatorio_base64(32);
-    let desafio = URL_SAFE_NO_PAD.encode(Sha256::digest(verificador.as_bytes()));
-    let estado = aleatorio_base64(16);
-
-    let mut url = url::Url::parse(URL_AUTORIZACAO).expect("URL de autorização fixa e válida");
-    url.query_pairs_mut()
-        .append_pair("client_id", &oauth.client_id)
-        .append_pair("redirect_uri", &redirect)
-        .append_pair("response_type", "code")
-        .append_pair("scope", &ESCOPOS.join(" "))
-        .append_pair("access_type", "offline")
-        .append_pair("prompt", "consent")
-        .append_pair("code_challenge", &desafio)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("state", &estado);
-
-    // "localhost" pode resolver para IPv4 ou IPv6 conforme o navegador; e no
-    // Windows um socket IPv6 não aceita IPv4. Escutamos nos dois.
-    let ouvintes: Vec<TcpListener> = [TcpListener::bind(("127.0.0.1", PORTA_CALLBACK)), TcpListener::bind(("::1", PORTA_CALLBACK))]
-        .into_iter()
+fn chamar(agente: &ureq::Agent, base: &Path, metodo: &str, corpo: serde_json::Value) -> Result<serde_json::Value, String> {
+    let mut servidores: Vec<(i64, Daemon)> = APPS
+        .iter()
+        .filter_map(|app| std::fs::read_dir(base.join(app).join("daemon")).ok())
         .flatten()
-        .filter(|l| l.set_nonblocking(true).is_ok())
-        .collect();
-    if ouvintes.is_empty() {
-        return Err(format!("A porta {PORTA_CALLBACK} está em uso — feche outro login do Antigravity e tente de novo."));
-    }
-
-    open::that(url.as_str()).map_err(|e| format!("Não consegui abrir o navegador: {e}"))?;
-
-    let limite = Instant::now() + Duration::from_secs(300);
-    let codigo = 'espera: loop {
-        if Instant::now() > limite {
-            return Err("O login demorou demais (5 min). Tente de novo.".into());
-        }
-        for ouvinte in &ouvintes {
-            match ouvinte.accept() {
-                Ok((conexao, _)) => {
-                    if let Some(resultado) = tratar_callback(conexao, &estado) {
-                        break 'espera resultado?;
-                    }
-                }
-                Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-                Err(_) => {}
+        .flatten()
+        .filter_map(|entrada| {
+            let nome = entrada.file_name().into_string().ok()?;
+            if !nome.starts_with("hub_") || !nome.ends_with(".json") {
+                return None;
             }
+            let daemon: Daemon = serde_json::from_str(&std::fs::read_to_string(entrada.path()).ok()?).ok()?;
+            (daemon.http_port != 0).then(|| (modificado_ms(&entrada.path()), daemon))
+        })
+        .collect();
+    servidores.sort_by_key(|(quando, _)| std::cmp::Reverse(*quando));
+
+    let mut erro = "Abra o Antigravity (ou o agy) para consultar a cota.".to_string();
+    for (_, daemon) in servidores {
+        // O token só vai para o loopback.
+        let url = format!("http://127.0.0.1:{}/{SERVICO}/{metodo}", daemon.http_port);
+        let resposta = agente
+            .post(&url)
+            .set("x-codeium-csrf-token", &daemon.csrf_token)
+            .send_json(corpo.clone());
+        match resposta.map_err(|e| e.to_string()).and_then(|r| r.into_json::<serde_json::Value>().map_err(|e| e.to_string())) {
+            Ok(mut corpo) => {
+                return Ok(match corpo.get_mut("response") {
+                    Some(dentro) => dentro.take(),
+                    None => corpo,
+                })
+            }
+            Err(e) => erro = format!("O servidor local do Antigravity não respondeu: {e}"),
+        }
+    }
+    Err(erro)
+}
+
+// ── Cota sem nada aberto ──
+
+fn localizar_agy() -> Option<PathBuf> {
+    let nome = format!("agy{}", std::env::consts::EXE_SUFFIX);
+    let casa = directories::BaseDirs::new()?.home_dir().to_path_buf();
+    // Aberto junto com o sistema, o app pode não ter essas pastas no PATH.
+    let fixas = [casa.join(".gemini/bin"), casa.join(".local/bin")];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    fixas.into_iter().chain(std::env::split_paths(&path)).map(|pasta| pasta.join(&nome)).find(|p| p.is_file())
+}
+
+/// `None` quando não há `agy` instalado.
+fn cota_pela_cli() -> Option<Result<serde_json::Value, String>> {
+    Some(rodar_agy(&localizar_agy()?).and_then(|saida| resumo_da_cli(&saida)))
+}
+
+fn rodar_agy(agy: &Path) -> Result<Vec<u8>, String> {
+    let mut comando = Command::new(agy);
+    comando
+        .args(["-p", "/usage", "--output-format", "json"])
+        // Fora de qualquer projeto, para o agy não indexar nada.
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut comando, 0x0800_0000); // sem janela de console
+    let mut processo = comando.spawn().map_err(|e| format!("Não consegui executar o agy: {e}"))?;
+
+    // A resposta tem poucos KB: cabe no pipe enquanto esperamos o processo.
+    let limite = Instant::now() + Duration::from_secs(45);
+    while processo.try_wait().map_err(|e| e.to_string())?.is_none() {
+        if Instant::now() > limite {
+            let _ = processo.kill();
+            let _ = processo.wait();
+            return Err("O agy demorou demais para informar a cota.".into());
         }
         std::thread::sleep(Duration::from_millis(100));
-    };
-
-    let resposta = crate::agente()
-        .post(URL_TOKEN)
-        .send_form(&[
-            ("client_id", oauth.client_id.as_str()),
-            ("client_secret", oauth.client_secret.as_str()),
-            ("code", codigo.as_str()),
-            ("code_verifier", verificador.as_str()),
-            ("grant_type", "authorization_code"),
-            ("redirect_uri", redirect.as_str()),
-        ])
-        .map_err(|e| match e {
-            ureq::Error::Status(codigo, _) => format!("O Google recusou o código de login (status {codigo})"),
-            outro => outro.to_string(),
-        })?;
-    let corpo: RespostaToken = resposta.into_json().map_err(|e| e.to_string())?;
-    corpo
-        .refresh_token
-        .ok_or_else(|| "O Google não devolveu refresh token. Remova o acesso do app na conta Google e tente de novo.".into())
+    }
+    let mut saida = Vec::new();
+    if let Some(mut cano) = processo.stdout.take() {
+        cano.read_to_end(&mut saida).map_err(|e| e.to_string())?;
+    }
+    Ok(saida)
 }
 
-/// Responde ao navegador e devolve o código. `None` = requisição que não é o
-/// callback (ex.: /favicon.ico), então seguimos esperando.
-fn tratar_callback(mut conexao: TcpStream, estado_esperado: &str) -> Option<Result<String, String>> {
-    let _ = conexao.set_nonblocking(false);
-    let _ = conexao.set_read_timeout(Some(Duration::from_secs(5)));
-    let mut buf = vec![0u8; 8192];
-    let lidos = conexao.read(&mut buf).ok()?;
-    let requisicao = String::from_utf8_lossy(&buf[..lidos]);
-    let caminho = requisicao.lines().next()?.split_whitespace().nth(1)?;
-    let url = url::Url::parse(&format!("http://localhost{caminho}")).ok()?;
+/// Converte a saída do `agy` para o mesmo formato do servidor local.
+fn resumo_da_cli(saida: &[u8]) -> Result<serde_json::Value, String> {
+    const FALHA: &str = "O agy não informou a cota: abra-o no terminal e confira se está logado e atualizado.";
+    let corpo: serde_json::Value = serde_json::from_slice(saida).map_err(|_| FALHA.to_string())?;
+    let grupos = corpo["command"]["data"]["groups"].as_array().ok_or(FALHA)?;
+    let grupos: Vec<_> = grupos
+        .iter()
+        .map(|grupo| {
+            let baldes: Vec<_> = grupo["buckets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|b| {
+                    serde_json::json!({
+                        "bucketId": b["id"], "window": b["window"], "disabled": b["disabled"],
+                        "remainingFraction": b["remaining_fraction"], "resetTime": b["reset_time"],
+                    })
+                })
+                .collect();
+            serde_json::json!({ "displayName": grupo["name"], "buckets": baldes })
+        })
+        .collect();
+    Ok(serde_json::json!({ "groups": grupos }))
+}
 
-    if url.path() != "/oauth-callback" {
-        let _ = conexao.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-        return None;
+fn montar_janelas(resumo: &serde_json::Value, agora: i64) -> Vec<JanelaUso> {
+    let mut janelas = Vec::new();
+    for grupo in resumo["groups"].as_array().into_iter().flatten() {
+        let mut do_grupo = Vec::new();
+        for balde in grupo["buckets"].as_array().into_iter().flatten() {
+            let id = balde["bucketId"].as_str().unwrap_or_default();
+            let nome = if id.starts_with("gemini") {
+                "Gemini"
+            } else if id.starts_with("3p") {
+                "Claude/GPT"
+            } else {
+                grupo["displayName"].as_str().unwrap_or(id)
+            };
+            let semanal = balde["window"].as_str() != Some("5h");
+            let periodo = if semanal { "7 dias" } else { "5 horas" };
+            let reseta_em = balde["resetTime"]
+                .as_str()
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|d| d.timestamp_millis())
+                .filter(|ms| *ms > 0);
+            let restante = if balde["disabled"].as_bool() == Some(true) {
+                Some(0.0)
+            } else {
+                // O protobuf omite o zero: sem fração mas com reset futuro = esgotado.
+                balde["remainingFraction"].as_f64().or_else(|| reseta_em.filter(|ms| *ms > agora).map(|_| 0.0))
+            };
+            do_grupo.push((
+                semanal,
+                JanelaUso {
+                    rotulo: format!("{nome} · {periodo}"),
+                    utilizacao: restante.map(|r| 1.0 - r.clamp(0.0, 1.0)),
+                    reseta_em,
+                },
+            ));
+        }
+        do_grupo.sort_by_key(|(semanal, _)| *semanal);
+        janelas.push(do_grupo.into_iter().map(|(_, j)| j).collect::<Vec<_>>());
     }
+    // Uma cota intocada (ex.: Claude/GPT sem uso) só ocupa espaço no cartão e no
+    // display: ela volta assim que for usada. Sem uso nenhum, mostra a primeira.
+    let parada = |j: &JanelaUso| j.utilizacao == Some(0.0);
+    let tudo_parado = janelas.iter().flatten().all(parada);
+    janelas
+        .into_iter()
+        .enumerate()
+        .filter(|(i, grupo)| if tudo_parado { *i == 0 } else { !grupo.iter().all(parada) })
+        .flat_map(|(_, grupo)| grupo)
+        .collect()
+}
 
-    let parametro = |nome: &str| url.query_pairs().find(|(k, _)| k == nome).map(|(_, v)| v.into_owned());
-    let resultado = match (parametro("error"), parametro("code"), parametro("state")) {
-        (Some(erro), _, _) => Err(format!("Login cancelado: {erro}")),
-        (None, Some(codigo), Some(estado)) if estado == estado_esperado => Ok(codigo),
-        _ => Err("Resposta de login inválida (state não confere).".to_string()),
-    };
-
-    let (titulo, texto) = match &resultado {
-        Ok(_) => ("Conta conectada!", "Pode fechar esta aba e voltar para o open-turzx."),
-        Err(_) => ("Não deu certo", "Volte para o open-turzx e tente de novo."),
-    };
-    let html = format!(
-        "<!doctype html><meta charset=utf-8><title>open-turzx</title><body style=\"font-family:system-ui;background:#0a0c11;color:#e8ecf4;display:grid;place-items:center;height:100vh;margin:0\"><div style=text-align:center><h1>{titulo}</h1><p>{texto}</p></div>"
-    );
-    let resposta = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
-        html.len()
-    );
-    let _ = conexao.write_all(resposta.as_bytes());
-    Some(resultado)
+fn modificado_ms(caminho: &Path) -> i64 {
+    std::fs::metadata(caminho)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 #[cfg(test)]
@@ -300,32 +250,34 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn modelo_mais_perto_do_limite_vira_a_janela() {
-        let modelos = json!({ "models": {
-            "a": { "quotaInfo": { "remainingFraction": 0.8, "resetTime": "2026-11-28T15:00:00Z" } },
-            "b": { "quotaInfo": { "remainingFraction": 0.25, "resetTime": "2026-11-28T18:30:00Z" } },
-            "c": { "semCota": true },
-        }});
-        let j = pior_modelo(&modelos);
-        assert!((j.utilizacao.unwrap() - 0.75).abs() < 1e-9);
-        assert_eq!(j.reseta_em, Some(chrono::DateTime::parse_from_rfc3339("2026-11-28T18:30:00Z").unwrap().timestamp_millis()));
-        assert_eq!(pior_modelo(&json!({})).utilizacao, None);
+    fn saida_da_cli_vira_as_mesmas_janelas() {
+        let saida = br#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[
+            {"id":"gemini-5h","window":"5h","remaining_fraction":0.75,"reset_time":"2026-12-17T04:00:00Z"}]}]}}}"#;
+        let j = montar_janelas(&resumo_da_cli(saida).unwrap(), 0);
+        assert_eq!((j[0].rotulo.as_str(), j[0].utilizacao), ("Gemini · 5 horas", Some(0.25)));
+        assert!(j[0].reseta_em.is_some());
+        assert!(resumo_da_cli(b"erro: nao logado").is_err());
     }
 
     #[test]
-    fn erro_da_api_mostra_o_motivo_do_google() {
-        let url = "https://exemplo.test/v1internal:fetchAvailableModels";
-        let erro = erro_da_api(url, 403, json!({ "error": { "message": "sem permissão" } }));
-        assert_eq!(erro, "Falha ao consultar uso do Antigravity (status 403 em fetchAvailableModels): sem permissão");
-        assert!(erro_da_api(url, 500, json!(null)).ends_with("(status 500 em fetchAvailableModels)"));
-        let privada = json!({ "error": { "message": "Cloud Code Private API has not been used in project 1 before or it is disabled." } });
-        assert!(erro_da_api(url, 403, privada).ends_with("não tem acesso à API de cota (cloudcode-pa)."));
+    fn cota_parada_so_aparece_quando_nao_ha_outra() {
+        let grupo = |id: &str, restante: f64| json!({ "buckets": [{ "bucketId": id, "window": "5h", "remainingFraction": restante }] });
+        let j = montar_janelas(&json!({ "groups": [grupo("gemini-5h", 0.9), grupo("3p-5h", 1.0)] }), 0);
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0].rotulo, "Gemini · 5 horas");
+        assert_eq!(montar_janelas(&json!({ "groups": [grupo("gemini-5h", 1.0), grupo("3p-5h", 1.0)] }), 0).len(), 1);
     }
 
     #[test]
-    fn projeto_aceita_texto_ou_objeto() {
-        assert_eq!(projeto(&json!({ "cloudaicompanionProject": "p-1" })), "p-1");
-        assert_eq!(projeto(&json!({ "cloudaicompanionProject": { "id": "p-2" } })), "p-2");
-        assert_eq!(projeto(&json!({})), "");
+    fn cinco_horas_vem_antes_e_fracao_omitida_e_esgotado() {
+        let reset = "2026-12-17T04:00:00Z";
+        let fim = chrono::DateTime::parse_from_rfc3339(reset).unwrap().timestamp_millis();
+        let resumo = json!({ "groups": [{ "buckets": [
+            { "bucketId": "gemini-weekly", "window": "weekly", "remainingFraction": 0.9, "resetTime": reset },
+            { "bucketId": "gemini-5h", "window": "5h", "resetTime": reset },
+        ]}]});
+        let j = montar_janelas(&resumo, fim - 1);
+        assert_eq!((j[0].rotulo.as_str(), j[0].utilizacao), ("Gemini · 5 horas", Some(1.0)));
+        assert!((j[1].utilizacao.unwrap() - 0.1).abs() < 1e-9);
     }
 }

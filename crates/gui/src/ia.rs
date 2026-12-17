@@ -23,15 +23,13 @@ enum Comando {
     Testar { provedor: String, token: String },
     Salvar { provedor: String, rotulo: String, token: String },
     Remover(String),
-    LoginGoogle { rotulo: String },
-    SalvarClienteGoogle { client_id: String, client_secret: String },
-    RemoverClienteGoogle,
+    UsarComputador { rotulo: String },
 }
 
 struct Aviso {
     ok: bool,
     texto: String,
-    /// Limpa os campos secretos do formulário (token, client secret).
+    /// Limpa os campos secretos do formulário (token).
     limpar: bool,
     /// A operação ainda está em andamento (mantém os botões desabilitados).
     ocupado: bool,
@@ -42,7 +40,6 @@ enum Evento {
     Carregando(String),
     Uso { id: String, resultado: Result<Vec<JanelaUso>, String>, em: i64 },
     Aviso(Aviso),
-    ClienteGoogle(Option<String>),
 }
 
 fn aviso(ok: bool, texto: impl Into<String>) -> Evento {
@@ -75,7 +72,7 @@ pub fn conectar(ui: &AppWindow, demo: bool) {
             exemplo: p.exemplo_token.into(),
             ajuda: p.ajuda.into(),
             passos: p.passos.iter().enumerate().map(|(i, s)| format!("{}. {s}", i + 1)).collect::<Vec<_>>().join("\n").into(),
-            login_navegador: p.login_navegador,
+            usa_token: p.usa_token,
         })
         .collect();
     ui.set_ia_provedores(ModelRc::new(VecModel::from(provedores)));
@@ -123,19 +120,9 @@ pub fn conectar(ui: &AppWindow, demo: bool) {
         let (enviar, ui) = (enviar.clone(), ui.as_weak());
         move |id| enviar(&ui, Comando::Remover(s(id)), false)
     });
-    ui.on_ia_login_google({
+    ui.on_ia_usar_computador({
         let (enviar, ui) = (enviar.clone(), ui.as_weak());
-        move |rotulo| enviar(&ui, Comando::LoginGoogle { rotulo: s(rotulo) }, true)
-    });
-    ui.on_ia_salvar_cliente({
-        let (enviar, ui) = (enviar.clone(), ui.as_weak());
-        move |id, secret| {
-            enviar(&ui, Comando::SalvarClienteGoogle { client_id: s(id), client_secret: s(secret) }, true)
-        }
-    });
-    ui.on_ia_remover_cliente({
-        let (enviar, ui) = (enviar.clone(), ui.as_weak());
-        move || enviar(&ui, Comando::RemoverClienteGoogle, false)
+        move |rotulo| enviar(&ui, Comando::UsarComputador { rotulo: s(rotulo) }, true)
     });
 }
 
@@ -148,7 +135,6 @@ fn trabalhar(rx: Receiver<Comando>, ui: Weak<AppWindow>) {
         Ok(a) => a,
         Err(e) => return enviar(aviso(false, e)),
     };
-    enviar(Evento::ClienteGoogle(armazem.cliente_antigravity()));
     recarregar(&armazem, &enviar);
 
     loop {
@@ -181,41 +167,13 @@ fn trabalhar(rx: Receiver<Comando>, ui: Weak<AppWindow>) {
                 }
                 recarregar(&armazem, &enviar);
             }
-            Comando::LoginGoogle { rotulo } => {
-                enviar(Evento::Aviso(Aviso {
-                    ok: true,
-                    texto: "Abrindo o navegador… conclua o login por lá (até 5 min).".into(),
-                    limpar: false,
-                    ocupado: true,
-                }));
-                match armazem.login_antigravity(&rotulo, None) {
-                    Ok(conta) => {
-                        enviar(aviso(true, format!("Conta \"{}\" conectada.", conta.rotulo)));
-                        recarregar(&armazem, &enviar);
-                    }
-                    Err(e) => enviar(aviso(false, e)),
+            Comando::UsarComputador { rotulo } => match armazem.adicionar_conta_local(&rotulo) {
+                Ok(conta) => {
+                    enviar(aviso(true, format!("Conta \"{}\" salva, sem login.", conta.rotulo)));
+                    recarregar(&armazem, &enviar);
                 }
-            }
-            Comando::SalvarClienteGoogle { client_id, client_secret } => {
-                match armazem.salvar_cliente_antigravity(&client_id, &client_secret) {
-                    Ok(()) => {
-                        enviar(Evento::ClienteGoogle(armazem.cliente_antigravity()));
-                        enviar(Evento::Aviso(Aviso {
-                            ok: true,
-                            texto: "Cliente OAuth salvo. Agora clique em \"Entrar com Google\".".into(),
-                            limpar: true,
-                            ocupado: false,
-                        }));
-                    }
-                    Err(e) => enviar(aviso(false, e)),
-                }
-            }
-            Comando::RemoverClienteGoogle => {
-                if let Err(e) = armazem.remover_cliente_antigravity() {
-                    enviar(aviso(false, e));
-                }
-                enviar(Evento::ClienteGoogle(armazem.cliente_antigravity()));
-            }
+                Err(e) => enviar(aviso(false, e)),
+            },
         }
     }
 }
@@ -280,10 +238,8 @@ fn aplicar(ui: &AppWindow, evento: Evento) {
             ui.set_ia_ocupado(a.ocupado);
             if a.limpar {
                 ui.set_ia_form_token(SharedString::new());
-                ui.set_ia_form_client_secret(SharedString::new());
             }
         }
-        Evento::ClienteGoogle(cliente) => ui.set_ia_cliente_google(cliente.unwrap_or_default().into()),
     }
     atualizar_modelo();
 }
@@ -299,7 +255,7 @@ pub fn contas_display() -> Vec<open_turzx_core::ContaIa> {
                     .janelas
                     .iter()
                     .map(|j| open_turzx_core::JanelaIa {
-                        rotulo: j.rotulo.clone(),
+                        rotulo: rotulo_display(j, &c.janelas),
                         fracao: j.utilizacao.map(|u| u as f32),
                         reseta: texto_reset(j.reseta_em, agora),
                     })
@@ -360,6 +316,17 @@ fn linha(c: &ContaUi, agora: i64) -> IaConta {
         erro: c.erro.clone().unwrap_or_default().into(),
         carregando: c.carregando,
         checado: c.checado_em.map(|t| texto_checado(t, agora)).unwrap_or_default().into(),
+    }
+}
+
+/// Rótulo para as colunas estreitas do display: com uma cota só, o nome dela é
+/// dispensável ("Gemini · 5 horas" → "5 horas").
+fn rotulo_display(janela: &JanelaUso, todas: &[JanelaUso]) -> String {
+    let Some((piscina, periodo)) = janela.rotulo.split_once(" · ") else { return janela.rotulo.clone() };
+    if todas.iter().all(|j| j.rotulo.split_once(" · ").is_some_and(|(p, _)| p == piscina)) {
+        periodo.to_string()
+    } else {
+        format!("{} {periodo}", piscina.trim_end_matches("/GPT"))
     }
 }
 
@@ -430,6 +397,15 @@ fn preencher_demo() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotulo_curto_no_display() {
+        let j = |r: &str| JanelaUso { rotulo: r.into(), utilizacao: None, reseta_em: None };
+        let uma = [j("Gemini · 5 horas"), j("Gemini · 7 dias")];
+        assert_eq!(rotulo_display(&uma[0], &uma), "5 horas");
+        let duas = [j("Gemini · 5 horas"), j("Claude/GPT · 5 horas")];
+        assert_eq!(rotulo_display(&duas[1], &duas), "Claude 5 horas");
+    }
 
     #[test]
     fn contagem_regressiva() {

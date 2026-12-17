@@ -51,25 +51,19 @@ export component AppWindow inherits Window {
     // ── Minhas IAs ──
     in property <[IaConta]> ia-contas;
     in property <[IaProvedor]> ia-provedores;
-    /// Client ID do Google configurado ("" = ainda não configurado).
-    in property <string> ia-cliente-google;
     in property <string> ia-aviso;
     in property <bool> ia-aviso-ok: true;
     in property <bool> ia-ocupado: false;
     in-out property <int> ia-form-provedor: 0;
     in-out property <string> ia-form-nome;
     in-out property <string> ia-form-token;
-    in-out property <string> ia-form-client-id;
-    in-out property <string> ia-form-client-secret;
     property <IaProvedor> ia-atual: root.ia-provedores[root.ia-form-provedor];
 
     callback ia-recarregar();
     callback ia-testar(string, string);
     callback ia-salvar(string, string, string);
     callback ia-remover(string);
-    callback ia-login-google(string);
-    callback ia-salvar-cliente(string, string);
-    callback ia-remover-cliente();
+    callback ia-usar-computador(string);
 
     // ── Periféricos ──
     in property <[Periferico]> perifericos;
@@ -568,12 +562,19 @@ export component AppWindow inherits Window {
                             text <=> root.ia-form-nome;
                         }
 
-                        if !root.ia-atual.login-navegador: LineEdit {
+                        if !root.ia-atual.usa-token: Button {
+                            text: "Usar este computador";
+                            primary: true;
+                            enabled: !root.ia-ocupado;
+                            clicked => { root.ia-usar-computador(root.ia-form-nome); }
+                        }
+
+                        if root.ia-atual.usa-token: LineEdit {
                             placeholder-text: root.ia-atual.rotulo-token + " (" + root.ia-atual.exemplo + ")";
                             input-type: password;
                             text <=> root.ia-form-token;
                         }
-                        if !root.ia-atual.login-navegador: HorizontalLayout {
+                        if root.ia-atual.usa-token: HorizontalLayout {
                             spacing: 8px;
                             Button {
                                 text: "Testar";
@@ -585,47 +586,6 @@ export component AppWindow inherits Window {
                                 primary: true;
                                 enabled: !root.ia-ocupado;
                                 clicked => { root.ia-salvar(root.ia-atual.id, root.ia-form-nome, root.ia-form-token); }
-                            }
-                        }
-
-                        if root.ia-atual.login-navegador && root.ia-cliente-google == "": VerticalLayout {
-                            spacing: 8px;
-                            LineEdit {
-                                placeholder-text: "Client ID (….apps.googleusercontent.com)";
-                                text <=> root.ia-form-client-id;
-                            }
-                            LineEdit {
-                                placeholder-text: "Client Secret";
-                                input-type: password;
-                                text <=> root.ia-form-client-secret;
-                            }
-                            Button {
-                                text: "Salvar cliente OAuth";
-                                enabled: !root.ia-ocupado;
-                                clicked => { root.ia-salvar-cliente(root.ia-form-client-id, root.ia-form-client-secret); }
-                            }
-                        }
-                        if root.ia-atual.login-navegador && root.ia-cliente-google != "": VerticalLayout {
-                            spacing: 8px;
-                            Text {
-                                text: "Cliente OAuth: " + root.ia-cliente-google;
-                                font-size: 11px;
-                                color: Theme.text-dim;
-                                overflow: elide;
-                            }
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Button {
-                                    text: "Entrar com Google";
-                                    primary: true;
-                                    enabled: !root.ia-ocupado;
-                                    clicked => { root.ia-login-google(root.ia-form-nome); }
-                                }
-                                Button {
-                                    text: "Trocar cliente";
-                                    enabled: !root.ia-ocupado;
-                                    clicked => { root.ia-remover-cliente(); }
-                                }
                             }
                         }
 
